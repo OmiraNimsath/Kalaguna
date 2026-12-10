@@ -1,0 +1,10 @@
+# Store text files with LF line endings and check them out with LF on
+# every platform. The scripts run in bash inside WSL2 and Linux, where
+# CRLF line endings break them, even when the repo is cloned on Windows.
+* text=auto eol=lf
+
+# Binary files: never change their line endings
+*.png binary
+*.jpg binary
+*.gif binary
+*.mp4 binary

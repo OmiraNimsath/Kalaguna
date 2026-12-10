@@ -1,0 +1,38 @@
+# Ballerina build output
+target/
+
+# Terraform: local state, plans, provider caches and crash logs.
+# The dependency lock file (.terraform.lock.hcl) is committed on purpose.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Terraform variable files can hold secrets; commit only examples
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+
+# Local secrets and credentials: Discord webhook URL, Grafana admin
+# password, AWS keys, kubeconfigs. These live in Kubernetes Secrets or
+# short-lived sessions, never in Git.
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+kubeconfig*
+
+# Editors and operating systems
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
