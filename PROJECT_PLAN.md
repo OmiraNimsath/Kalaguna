@@ -2,7 +2,7 @@
 
 Kalaguna is a weather API for Sri Lanka's 25 districts. It runs on OpenRiti on Kubernetes, with SLOs, dashboards and alerts in Prometheus and Grafana.
 
-**Status:** planning. Nothing is built yet, so everything below is a plan, not a result.
+**Status:** planning. The day-1 test run is done (see [docs/day-1-test-run.md](docs/day-1-test-run.md)). Kalaguna itself is not built yet, so everything below is a plan, not a result.
 **Author:** Omira Kularatne
 **Last updated:** 11 December 2026
 
@@ -409,6 +409,15 @@ Budget cap: **$5**. With the 8-hour self-destruct, the worst case is about $1.80
 4. Can OpenRiti's alert rules express multi-window burn-rate alerts, or do those belong in Grafana or Prometheus rules?
 5. Which Ballerina version does the Ballerina buildpack in v1.3.4 support?
 6. Can Toxiproxy and the stub be deployed through OpenRiti as components, or do they need plain manifests in the data plane?
+
+**Results (11 December 2026).** Full details and evidence are in [docs/day-1-test-run.md](docs/day-1-test-run.md). In short:
+
+1. Yes. Extra steps: a higher WSL memory limit and inotify limit, keeping a WSL session open, and restarting only with `k3d cluster start`.
+2. Any ServiceMonitor is picked up, but OpenRiti's per-component NetworkPolicy blocks Prometheus from scraping. A policy change is needed (decision record in week 2). Prometheus retention is 10 days and must be raised for a 30-day SLO window.
+3. Narrowed: everything goes through the data-plane gateway on port 19080 under `*.openchoreoapis.localhost`. Public access on EC2 likely needs a real gateway host; tested on the AWS evening.
+4. No. OpenRiti's alert rules have one window and one threshold. Burn-rate alerts go in PrometheusRules, which OpenRiti's Prometheus loads from any namespace.
+5. The buildpack installs whatever `distribution` the project's `Ballerina.toml` declares (2201.10.4 tested, with JDK 17). Newer versions get confirmed in week 1.
+6. Narrowed: components can run prebuilt images, and traffic within an environment's namespace is allowed. Confirmed in week 2.
 
 ## 17. Decisions so far
 

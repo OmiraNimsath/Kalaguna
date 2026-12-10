@@ -1,9 +1,10 @@
 # docs
 
-| Path | Will hold |
+| Path | Holds |
 |---|---|
-| `architecture.md` | How the pieces fit together: the deploy, request and metrics flows |
-| `runbook.md` | For each alert: what it means, how to check it, and how to fix it |
+| [`day-1-test-run.md`](day-1-test-run.md) | Results of the first OpenRiti install on k3d in WSL2, and answers to the plan's open questions |
+| `architecture.md` | How the pieces fit together: the deploy, request and metrics flows (not written yet) |
+| `runbook.md` | For each alert: what it means, how to check it, and how to fix it (not written yet) |
 | [`decisions/`](decisions/) | Architecture decision records |
 | [`drills/`](drills/) | Failure drill plans and results |
 
