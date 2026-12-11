@@ -1,0 +1,23 @@
+# OpenRiti workload descriptor. The build turns this into the component's
+# Workload, which decides the Service ports and gateway routes.
+apiVersion: openchoreo.dev/v1alpha1
+
+metadata:
+  name: forecast-api
+
+endpoints:
+  # The public API, routed through the environment's external gateway.
+  - name: api
+    visibility:
+      - external
+    port: 8080
+    type: HTTP
+
+  # Prometheus metrics from the Ballerina exporter. Project visibility gives it
+  # a port on the Service, so a ServiceMonitor can scrape it, but no gateway
+  # route, so it is never reachable from outside the cluster.
+  - name: metrics
+    visibility:
+      - project
+    port: 9797
+    type: HTTP
