@@ -5,7 +5,7 @@
 
 [ballerina]
 dependencies-toml-version = "2"
-distribution-version = "2201.14.2"
+distribution-version = "2201.13.7"
 
 [[package]]
 org = "ballerina"
@@ -44,7 +44,7 @@ dependencies = [
 [[package]]
 org = "ballerina"
 name = "crypto"
-version = "2.13.0"
+version = "2.12.2"
 dependencies = [
 	{org = "ballerina", name = "jballerina.java"},
 	{org = "ballerina", name = "time"}
@@ -73,7 +73,7 @@ dependencies = [
 [[package]]
 org = "ballerina"
 name = "http"
-version = "2.18.3"
+version = "2.17.5"
 dependencies = [
 	{org = "ballerina", name = "auth"},
 	{org = "ballerina", name = "cache"},
@@ -262,7 +262,7 @@ dependencies = [
 [[package]]
 org = "ballerina"
 name = "observe"
-version = "1.8.0"
+version = "1.7.4"
 dependencies = [
 	{org = "ballerina", name = "jballerina.java"}
 ]
@@ -283,7 +283,7 @@ dependencies = [
 [[package]]
 org = "ballerina"
 name = "otel"
-version = "1.0.1"
+version = "0.9.0"
 dependencies = [
 	{org = "ballerina", name = "io"},
 	{org = "ballerina", name = "jballerina.java"},
@@ -364,7 +364,7 @@ modules = [
 [[package]]
 org = "ballerinax"
 name = "prometheus"
-version = "1.1.0"
+version = "1.0.1"
 dependencies = [
 	{org = "ballerina", name = "http"},
 	{org = "ballerina", name = "io"},
