@@ -1,0 +1,15 @@
+# Local defaults for `bal run`. No secrets belong here.
+#
+# The service's own settings (upstream URL, cache times, timeouts,
+# retries, circuit breaker) have defaults in config.bal. Override any of
+# them per environment under [omiranimsath.forecast_api].
+
+# Turn on Ballerina's built-in metrics and serve them for Prometheus.
+[ballerina.observe]
+metricsEnabled = true
+metricsReporter = "prometheus"
+
+# Metrics are served on their own port, separate from the API.
+[ballerinax.prometheus]
+host = "0.0.0.0"
+port = 9797
