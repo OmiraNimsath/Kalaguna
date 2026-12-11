@@ -1,0 +1,247 @@
+# OpenRiti v1.3.4 install/k3d/build-cache/workflow-templates/ballerina-buildpack-build.yaml
+# with one change, marked "Kalaguna change" below: the image pack publishes to
+# the cache registry mixes Docker and OCI layer media types, which made
+# `podman save` fail. Everything else is upstream's file as released.
+apiVersion: argoproj.io/v1alpha1
+kind: ClusterWorkflowTemplate
+metadata:
+  name: ballerina-buildpack-build
+spec:
+  templates:
+    - name: build-image
+      podSpecPatch: '{"hostUsers": false}'
+      inputs:
+        parameters:
+          - name: git-revision
+          - name: build-env
+          - name: build-cache
+            default: "build-cache.openchoreo-workflow-plane.svc.cluster.local:5100"
+          - name: cache-layers-mode
+            default: "reuse"
+      volumes:
+        - name: storage
+          emptyDir:
+            sizeLimit: 10Gi
+        - name: app-dir
+          emptyDir: {}
+        # Writable scratch for buildpack generated-artifacts (not used downstream).
+        - name: generated-artifacts
+          emptyDir: {}
+        - name: registries-conf
+          configMap:
+            name: "{{workflow.parameters.workflowrun-name}}-registries-conf"
+            optional: true
+      container:
+        image: ghcr.io/openchoreo/podman-runner:v1.2
+        env:
+          - name: IMAGE_NAME
+            value: '{{workflow.parameters.image-name}}'
+          - name: IMAGE_TAG
+            value: '{{workflow.parameters.image-tag}}'
+          - name: GIT_REVISION
+            value: '{{inputs.parameters.git-revision}}'
+          - name: APP_PATH
+            value: '{{workflow.parameters.app-path}}'
+          - name: BUILD_ENV_JSON
+            value: '{{inputs.parameters.build-env}}'
+          - name: CACHE_REGISTRY
+            value: '{{inputs.parameters.build-cache}}'
+          - name: CACHE_LAYERS_MODE
+            value: '{{inputs.parameters.cache-layers-mode}}'
+        command: [sh, -c]
+        args:
+          - |-
+            set -e
+
+            WORKDIR=/mnt/vol/source
+            IMAGE="${IMAGE_NAME}:${IMAGE_TAG}-${GIT_REVISION}"
+
+            case "$CACHE_LAYERS_MODE" in disabled|reuse|rebuild) ;; *) echo ">> Error: invalid cache layers mode '$CACHE_LAYERS_MODE'"; exit 1 ;; esac
+
+            if [ ! -d "$WORKDIR/$APP_PATH" ]; then
+              echo ">> Error: The specified application path '$APP_PATH' does not exist in the repository"
+              ls -la "$WORKDIR/"
+              exit 1
+            fi
+
+            APP_PATH_ABS=$(readlink -f -- "$WORKDIR/$APP_PATH")
+            case "${APP_PATH_ABS}/" in
+              "$(readlink -f -- "$WORKDIR")"/*) ;;
+              *)
+                echo ">> Error: The specified application path '$APP_PATH' resolves outside the repository"
+                exit 1
+                ;;
+            esac
+
+            mkdir -p /storage/run /storage/graph
+            cat > /etc/containers/storage.conf <<STEOF
+            [storage]
+            driver = "overlay"
+            runroot = "/storage/run"
+            graphroot = "/storage/graph"
+            [storage.options.overlay]
+            STEOF
+
+            cat > /etc/containers/containers.conf <<CEOF
+            [containers]
+            netns="host"
+            userns="host"
+            ipcns="host"
+            utsns="host"
+            cgroupns="host"
+            cgroups="disabled"
+            log_driver = "k8s-file"
+            [engine]
+            cgroup_manager = "cgroupfs"
+            events_logger="file"
+            runtime="crun"
+            CEOF
+
+            mkdir -p /run/podman
+            podman system service --time=0 unix:///run/podman/podman.sock &
+            PODMAN_SVC_PID=$!
+            export DOCKER_HOST=unix:///run/podman/podman.sock
+            i=0
+            until podman info --format '{{.Host.RemoteSocket.Exists}}' 2>/dev/null | grep -q true; do
+              if ! kill -0 "$PODMAN_SVC_PID" 2>/dev/null; then
+                echo ">> Error: podman service exited before its socket became ready"
+                exit 1
+              fi
+              i=$((i + 1))
+              if [ "$i" -ge 30 ]; then
+                echo ">> Error: timed out waiting for the podman socket after 30s"
+                exit 1
+              fi
+              sleep 1
+            done
+
+            # ghcr.io/openchoreo/buildpack/ballerina:18
+            BUILDER="ghcr.io/openchoreo/buildpack/ballerina@sha256:4615d47b43885210b2ae9a9b6f327cd8c10165a2d5af8e13dce6fcfefeae8a0d"
+            # ghcr.io/openchoreo/buildpack/ballerina:18-run
+            RUN_IMAGE="ghcr.io/openchoreo/buildpack/ballerina@sha256:121499416443e19dcb43a22e7acfa246d29427a978a43b29b5b4e7a8385b222c"
+
+            # Build --env flags as argv entries, not shell fragments.
+            # Base64 keeps embedded newlines within a single argv entry.
+            set --
+            if [ -n "$BUILD_ENV_JSON" ] && [ "$BUILD_ENV_JSON" != "[]" ]; then
+              encoded_env_entries=$(printf '%s' "$BUILD_ENV_JSON" |
+                jq -r '.[] | "\(.name)=\(.value)" | @base64')
+              while IFS= read -r encoded_kv; do
+                [ -n "$encoded_kv" ] || continue
+                kv_with_sentinel=$(
+                  printf '%s' "$encoded_kv" | base64 -d
+                  printf '.'
+                )
+                kv=${kv_with_sentinel%?}
+                set -- "$@" --env "$kv"
+              done <<EOF
+            $encoded_env_entries
+            EOF
+            fi
+
+            CACHE_AVAILABLE="false"
+            PACK_REGISTRY_ARGS=""
+            if [ -n "$CACHE_REGISTRY" ] && [ "$CACHE_REGISTRY" != "none" ]; then
+              if curl -sf --max-time 3 -o /dev/null "http://${CACHE_REGISTRY}/v2/" 2>/dev/null; then
+                CACHE_AVAILABLE="true"
+                PACK_REGISTRY_ARGS="--insecure-registry ${CACHE_REGISTRY}"
+                mkdir -p /etc/containers/registries.conf.d
+                cat > /etc/containers/registries.conf.d/build-cache.conf <<REGEOF
+            [[registry]]
+            location = "${CACHE_REGISTRY}"
+            insecure = true
+            REGEOF
+              fi
+            fi
+
+            if [ -f /etc/containers/registries.conf.d/mirrors.conf ]; then
+              echo ">> Upstream image mirror: mounted via registries.conf"
+            fi
+
+            if [ "$CACHE_AVAILABLE" = "true" ] && [ "$CACHE_LAYERS_MODE" != "disabled" ]; then
+              CACHE_IMAGE="${CACHE_REGISTRY}/build-cache/cnb/${IMAGE_NAME}:cnb-cache"
+              PUBLISH_REF="${CACHE_REGISTRY}/build-tmp/cnb/${IMAGE_NAME}:${IMAGE_TAG}-${GIT_REVISION}"
+              CLEAR_CACHE_ARG=""
+              if [ "$CACHE_LAYERS_MODE" = "rebuild" ]; then CLEAR_CACHE_ARG="--clear-cache"; fi
+
+              # Kalaguna change: the Ballerina buildpack (choreo-buildpacks/ballerina
+              # 1.0.0) only marks its JDK layer for the runtime image when it
+              # downloads the JDK. The lifecycle restores that layer from the cache
+              # when an image for this same commit is already in the cache registry,
+              # and the result has no Java ("java: command not found"). Deleting
+              # that image first means the JDK is always installed fresh, while the
+              # Ballerina distribution is still restored from the cache.
+              PREV_REPO_URL="http://${CACHE_REGISTRY}/v2/build-tmp/cnb/${IMAGE_NAME}/manifests"
+              PREV_DIGEST=$(curl -sfI -H "Accept: application/vnd.oci.image.manifest.v1+json" \
+                "${PREV_REPO_URL}/${IMAGE_TAG}-${GIT_REVISION}" 2>/dev/null |
+                tr -d '\r' | awk 'tolower($1) == "docker-content-digest:" { print $2 }')
+              if [ -n "$PREV_DIGEST" ]; then
+                curl -sf -X DELETE "${PREV_REPO_URL}/${PREV_DIGEST}"
+                echo ">> Removed the cached image of this commit so the JDK is installed fresh"
+              fi
+
+              pack build "$PUBLISH_REF" \
+                --builder "$BUILDER" \
+                --run-image "$RUN_IMAGE" \
+                --path "$APP_PATH_ABS" \
+                --volume "/generated-artifacts:/app/generated-artifacts:rw" \
+                --pull-policy always \
+                --publish \
+                $PACK_REGISTRY_ARGS \
+                --cache-image "$CACHE_IMAGE" \
+                $CLEAR_CACHE_ARG \
+                "$@"
+
+              # Kalaguna change: the lifecycle adds its layers with the Docker
+              # media type to an image whose manifest is OCI (the Ballerina run
+              # image is OCI). Podman refuses to save such a mixed image. Both
+              # gzip layer types hold the same bytes, so rewriting the media
+              # type in the manifest is enough; no blob changes.
+              DOCKER_LAYER="application/vnd.docker.image.rootfs.diff.tar.gzip"
+              OCI_LAYER="application/vnd.oci.image.layer.v1.tar+gzip"
+              OCI_MANIFEST="application/vnd.oci.image.manifest.v1+json"
+              MANIFEST_URL="http://${CACHE_REGISTRY}/v2/build-tmp/cnb/${IMAGE_NAME}/manifests/${IMAGE_TAG}-${GIT_REVISION}"
+              curl -sf -H "Accept: ${OCI_MANIFEST}" -o /tmp/manifest.json "$MANIFEST_URL"
+              if [ "$(jq -r '.mediaType' /tmp/manifest.json)" = "$OCI_MANIFEST" ] &&
+                 jq -e --arg d "$DOCKER_LAYER" 'any(.layers[]; .mediaType == $d)' /tmp/manifest.json >/dev/null; then
+                jq -c --arg d "$DOCKER_LAYER" --arg o "$OCI_LAYER" \
+                  '.layers |= map(if .mediaType == $d then .mediaType = $o else . end)' \
+                  /tmp/manifest.json > /tmp/manifest-oci.json
+                curl -sf -X PUT -H "Content-Type: ${OCI_MANIFEST}" \
+                  --data-binary @/tmp/manifest-oci.json "$MANIFEST_URL"
+                echo ">> Normalised Docker layer media types to OCI in the published manifest"
+              fi
+
+              podman pull --tls-verify=false "$PUBLISH_REF"
+              podman tag "$PUBLISH_REF" "$IMAGE"
+              podman save -o /mnt/vol/app-image.tar "$IMAGE"
+              exit 0
+            fi
+
+            pack build "$IMAGE" \
+              --builder "$BUILDER" \
+              --run-image "$RUN_IMAGE" \
+              --docker-host inherit \
+              --path "$APP_PATH_ABS" \
+              --volume "/generated-artifacts:/app/generated-artifacts:rw" \
+              --pull-policy always \
+              $PACK_REGISTRY_ARGS \
+              "$@"
+
+            until podman image exists "$IMAGE" 2>/dev/null; do sleep 1; done
+            podman save -o /mnt/vol/app-image.tar "$IMAGE"
+        securityContext:
+          privileged: true
+        volumeMounts:
+          - mountPath: /mnt/vol
+            name: workspace
+          - mountPath: /storage
+            name: storage
+          - mountPath: /app
+            name: app-dir
+          - mountPath: /generated-artifacts
+            name: generated-artifacts
+          - mountPath: /etc/containers/registries.conf.d/mirrors.conf
+            subPath: mirrors.conf
+            name: registries-conf
+            readOnly: true
