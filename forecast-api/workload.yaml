@@ -21,3 +21,16 @@ endpoints:
       - project
     port: 9797
     type: HTTP
+
+# The buildpack deletes the source folder from the image, Config.toml
+# included, so OpenRiti mounts it instead. The build reads the file from this
+# folder; an environment can replace it through its ReleaseBinding.
+configurations:
+  env:
+    - name: BAL_CONFIG_FILES
+      value: /etc/forecast-api/Config.toml
+  files:
+    - name: Config.toml
+      mountPath: /etc/forecast-api
+      valueFrom:
+        path: Config.toml

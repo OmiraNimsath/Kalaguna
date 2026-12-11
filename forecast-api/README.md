@@ -122,6 +122,8 @@ OpenRiti builds this folder with its Ballerina buildpack. [workload.yaml](worklo
 
 - `api` (8080) is routed through the environment's gateway.
 - `metrics` (9797) is a port on the component's Service with project visibility, so Prometheus can scrape it, but it has no gateway route.
+
+The buildpack deletes the source folder from the image, so `Config.toml` is not in it. `workload.yaml` has OpenRiti mount the file at `/etc/forecast-api/Config.toml` and points `BAL_CONFIG_FILES` at it. Each environment can replace that file through its ReleaseBinding.
 ## Tests
 
 `bal test` runs:
