@@ -82,7 +82,6 @@ Every value below can be set in `Config.toml` under `[omiranimsath.forecast_api]
 | `breakerResetSeconds` | `30` | How long the breaker stays open |
 | `freshSeconds` | `900` | Age up to which cached data is fresh |
 | `staleLimitSeconds` | `21600` | Age up to which cached data may be served when stale |
-| `districtsFile` | `data/districts.json` | District data file |
 
 [Config.toml](Config.toml) holds local defaults only and never secrets. It turns on metrics.
 
@@ -123,7 +122,6 @@ OpenRiti builds this folder with its Ballerina buildpack. [workload.yaml](worklo
 
 - `api` (8080) is routed through the environment's gateway.
 - `metrics` (9797) is a port on the component's Service with project visibility, so Prometheus can scrape it, but it has no gateway route.
-
 ## Tests
 
 `bal test` runs:
@@ -135,6 +133,8 @@ The tests use [tests/Config.toml](tests/Config.toml), which shortens the cache t
 
 ## Data
 
-[data/districts.json](data/districts.json) holds each district's main town, from [GeoNames](https://www.geonames.org). Each entry keeps its GeoNames ID, so it can be checked at `https://www.geonames.org/<id>`.
+[district_data.bal](district_data.bal) holds each district's main town, from [GeoNames](https://www.geonames.org). Each entry keeps its GeoNames ID, so it can be checked at `https://www.geonames.org/<id>`.
+
+The data is compiled into the service rather than read from a file, because OpenRiti's Ballerina buildpack deletes the source folder from the image. The tests check that there are 25 districts, that every town falls inside Sri Lanka, and that no slug or name appears twice.
 
 Weather data by [Open-Meteo.com](https://open-meteo.com), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

@@ -34,14 +34,21 @@ function testFindDistrict() {
 
 @test:Config {}
 function testDuplicateSlugsAreRejected() {
-    readonly & map<District>|error loaded = loadDistricts("tests/resources/duplicate-districts.json");
-    test:assertTrue(loaded is error, "a data file with duplicate slugs must be rejected");
+    readonly & District[] withDuplicate = [
+        {slug: "colombo", name: "Colombo", latitude: 6.93548, longitude: 79.84868, geonamesId: 1248991},
+        {slug: "colombo", name: "Colombo again", latitude: 6.9, longitude: 79.8, geonamesId: 1}
+    ];
+    readonly & map<District>|error indexed = indexDistricts(withDuplicate);
+    test:assertTrue(indexed is error, "district data with duplicate slugs must be rejected");
 }
 
 @test:Config {}
-function testMissingDataFileIsRejected() {
-    readonly & map<District>|error loaded = loadDistricts("tests/resources/no-such-file.json");
-    test:assertTrue(loaded is error);
+function testDistrictNamesAreUnique() {
+    map<boolean> seen = {};
+    foreach District d in districtData {
+        test:assertFalse(seen.hasKey(d.name), string `district name '${d.name}' appears twice`);
+        seen[d.name] = true;
+    }
 }
 
 @test:Config {}

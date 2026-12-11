@@ -1,7 +1,0 @@
-{
-  "source": "Test data: the same slug appears twice.",
-  "districts": [
-    { "slug": "colombo", "name": "Colombo", "latitude": 6.93548, "longitude": 79.84868, "geonamesId": 1248991 },
-    { "slug": "colombo", "name": "Colombo again", "latitude": 6.9, "longitude": 79.8, "geonamesId": 1 }
-  ]
-}
