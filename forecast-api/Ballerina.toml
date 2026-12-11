@@ -1,0 +1,10 @@
+[package]
+org = "omiranimsath"
+name = "forecast_api"
+version = "0.1.0"
+distribution = "2201.14.2"
+
+[build-options]
+# Packs Ballerina's observability support into the build, so request
+# metrics can be turned on through configuration at runtime.
+observabilityIncluded = true
