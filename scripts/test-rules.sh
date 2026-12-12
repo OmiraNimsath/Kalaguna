@@ -8,7 +8,7 @@
 # a short-lived pod on the cluster, using the image OpenRiti's Prometheus
 # already runs, so nothing is downloaded.
 #
-# Needs kubectl and jq.
+# Needs jq, and yq or kubectl.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,9 +19,18 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 # promtool reads plain rule files: take the spec out of each PrometheusRule.
+# yq does this offline (CI has it); otherwise kubectl converts the YAML,
+# which needs a cluster that knows the PrometheusRule kind.
+spec_of() {
+  if command -v yq >/dev/null; then
+    yq -o=json '.spec' "$1"
+  else
+    kubectl create --dry-run=client -o json -f "$1" | jq .spec
+  fi
+}
 for rule in "$ROOT"/platform/prometheus/rules/*.yaml; do
   name="$(basename "$rule" .yaml)"
-  kubectl create --dry-run=client -o json -f "$rule" | jq .spec > "$work/$name.rules.yaml"
+  spec_of "$rule" > "$work/$name.rules.yaml"
 done
 cp "$ROOT"/platform/prometheus/tests/*.test.yaml "$work/"
 

@@ -1,11 +1,8 @@
 # Unit tests for ../rules/forecast-api-slos.yaml, run with `promtool test rules`.
 #
-# promtool reads plain rule files, not PrometheusRule objects, so CI first
-# writes the object's spec to forecast-api-slos.rules.yaml next to this file
-# (ignored by Git):
-#
-#   kubectl create --dry-run=client -o json -f ../rules/forecast-api-slos.yaml |
-#     jq .spec > forecast-api-slos.rules.yaml
+# promtool reads plain rule files, not PrometheusRule objects, so
+# scripts/test-rules.sh (which CI runs) first writes each object's spec to
+# a plain rule file, forecast-api-slos.rules.yaml, next to this one.
 #
 # Every counter below grows at a steady rate, so the expected ratios can be
 # worked out by hand. Values are per 30 s step.
