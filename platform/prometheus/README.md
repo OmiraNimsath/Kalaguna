@@ -1,12 +1,14 @@
 # prometheus
 
-How `forecast-api`'s metrics get into OpenRiti's Prometheus, and the rules that turn them into SLIs.
+How `forecast-api`'s metrics get into OpenRiti's Prometheus, the rules that turn them into SLIs, and the alerts built on them.
 
 | File | What it does |
 |---|---|
 | `servicemonitor-forecast-api.yaml` | Scrapes `forecast-api` on its `metrics` port in every environment, labels each target with its `environment`, and fixes two quirks of Ballerina's exporter |
 | `rules/forecast-api-slos.yaml` | Recording rules for the two SLOs: error ratios, burn rates and the 30-day error budget, per environment |
-| `tests/forecast-api-slos.test.yaml` | promtool unit tests for those rules |
+| `rules/forecast-api-slo-alerts.yaml` | Burn-rate alerts (page and ticket for each SLO) and `ForecastApiDown`, for staging and production |
+| `alertmanagerconfig-discord.yaml` | Routes Kalaguna's alerts from OpenRiti's Alertmanager to Discord |
+| `tests/*.test.yaml` | promtool unit tests for the recording rules and the alerts |
 
 Prometheus also has to be allowed to reach port 9797. That is done by the `prometheus-scrape` trait in [`platform/openriti/traits/`](../openriti/traits/).
 
@@ -14,8 +16,11 @@ Prometheus also has to be allowed to reach port 9797. That is done by the `prome
 
 ```bash
 kubectl apply -f servicemonitor-forecast-api.yaml
-kubectl apply -f rules/forecast-api-slos.yaml
+kubectl apply -f rules/
+kubectl apply -f alertmanagerconfig-discord.yaml
 ```
+
+The Discord route also needs the Secret `kalaguna-discord-webhook`; [docs/runbook.md](../../docs/runbook.md#setting-the-discord-webhook) has the command to create it without the URL appearing on screen or in the shell history.
 
 OpenRiti's Prometheus picks up ServiceMonitors and PrometheusRules from any namespace. Both live in `openchoreo-observability-plane`, next to OpenRiti's own.
 
@@ -50,6 +55,24 @@ Both SLOs count API requests only, not health checks. A 5xx is a failed request;
 | `forecast_api:slo_target:ratio{slo=...}` | The targets, 0.995 and 0.95, for dashboards |
 
 The 30-day ratios add up recorded 5-minute rates instead of reading 30 days of raw counters at every evaluation, and run every 5 minutes. Prometheus keeps 35 days (see [`platform/openriti/observability/`](../openriti/observability/)).
+
+## Alerts
+
+Multi-window, multi-burn-rate alerts, from the Google SRE Workbook. An alert fires only while both windows are over the threshold: the long one shows the problem is real, the short one that it is still happening, so the alert clears soon after recovery.
+
+| Alert | Severity | Burn rate over | Windows | Meaning |
+|---|---|---|---|---|
+| `ForecastApiAvailabilityBurnFast` | critical (page) | 14.4 | 1 h and 5 min | More than 7.2% of requests fail |
+| `ForecastApiAvailabilityBurnSlow` | warning (ticket) | 6 | 6 h and 30 min | More than 3% fail |
+| `ForecastApiLatencyBurnFast` | critical (page) | 14.4 | 1 h and 5 min | More than 72% take over 500 ms |
+| `ForecastApiLatencyBurnSlow` | warning (ticket) | 6 | 6 h and 30 min | More than 30% take over 500 ms |
+| `ForecastApiDown` | critical (page) | | 3 min | No pod answers Prometheus, or there is no pod |
+
+- Staging and production only.
+- Burn-rate alerts also need on average one request a minute in the long window, so one failure on an idle environment does not page.
+- In Alertmanager, a page holds back the ticket for the same SLO and environment.
+
+Alerts go to Discord through OpenRiti's own Alertmanager: `alertmanagerconfig-discord.yaml` adds a route for `project="kalaguna"` beside OpenRiti's. The operator only lets this AlertmanagerConfig match alerts labelled with its own namespace, so every alert carries `namespace="openchoreo-observability-plane"`. Record [0010](../../docs/decisions/0010-burn-rate-alerts-through-openriti-s-alertmanager.md) explains the choice, and [docs/runbook.md](../../docs/runbook.md) says what to do for each alert. `scripts/test-alert.sh` sends a test alert through the same route.
 
 ## Testing
 

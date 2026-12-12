@@ -37,3 +37,4 @@ The decisions made during planning are listed in section 17 of [PROJECT_PLAN.md]
 | [0007](0007-a-trait-opens-the-metrics-port.md) | A trait opens the metrics port to Prometheus | 2026-12-12 |
 | [0008](0008-slis-from-the-service-s-own-metrics.md) | SLIs from the service's own metrics, as recording rules | 2026-12-12 |
 | [0009](0009-grafana-beside-openriti.md) | Grafana in its own namespace, beside OpenRiti | 2026-12-12 |
+| [0010](0010-burn-rate-alerts-through-openriti-s-alertmanager.md) | Burn-rate alerts as Prometheus rules, sent to Discord by OpenRiti's Alertmanager | 2026-12-13 |

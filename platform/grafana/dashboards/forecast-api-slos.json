@@ -60,6 +60,72 @@
   ],
   "panels": [
     {
+      "type": "table",
+      "title": "Kalaguna alerts firing now",
+      "description": "Alerts from platform/prometheus/rules/forecast-api-slo-alerts.yaml that are firing in any environment. Each one is also sent to Discord. See docs/runbook.md.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 5
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "ALERTS{project=\"kalaguna\", alertstate=\"firing\"}",
+          "instant": true,
+          "range": false,
+          "format": "table",
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true,
+              "__name__": true,
+              "alertstate": true,
+              "namespace": true,
+              "project": true,
+              "component": true
+            },
+            "indexByName": {
+              "alertname": 0,
+              "environment": 1,
+              "severity": 2,
+              "slo": 3
+            },
+            "renameByName": {
+              "alertname": "Alert",
+              "environment": "Environment",
+              "severity": "Severity",
+              "slo": "SLO"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No alerts firing"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
       "type": "stat",
       "title": "Availability, last 30 days",
       "description": "Share of API requests over the last 30 days that did not fail with a 5xx. Target: 99.5%.",
@@ -69,7 +135,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 5,
         "w": 6,
         "h": 5
       },
@@ -137,7 +203,7 @@
       },
       "gridPos": {
         "x": 6,
-        "y": 0,
+        "y": 5,
         "w": 6,
         "h": 5
       },
@@ -209,7 +275,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 0,
+        "y": 5,
         "w": 6,
         "h": 5
       },
@@ -277,7 +343,7 @@
       },
       "gridPos": {
         "x": 18,
-        "y": 0,
+        "y": 5,
         "w": 6,
         "h": 5
       },
@@ -349,7 +415,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 5,
+        "y": 10,
         "w": 6,
         "h": 4
       },
@@ -421,7 +487,7 @@
       },
       "gridPos": {
         "x": 6,
-        "y": 5,
+        "y": 10,
         "w": 6,
         "h": 4
       },
@@ -493,7 +559,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 5,
+        "y": 10,
         "w": 6,
         "h": 4
       },
@@ -565,7 +631,7 @@
       },
       "gridPos": {
         "x": 18,
-        "y": 5,
+        "y": 10,
         "w": 6,
         "h": 4
       },
@@ -637,7 +703,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 9,
+        "y": 14,
         "w": 12,
         "h": 8
       },
@@ -807,7 +873,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 9,
+        "y": 14,
         "w": 12,
         "h": 8
       },
@@ -977,7 +1043,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 17,
+        "y": 22,
         "w": 12,
         "h": 8
       },
@@ -1090,7 +1156,7 @@
       "title": "How to read this",
       "gridPos": {
         "x": 12,
-        "y": 17,
+        "y": 22,
         "w": 12,
         "h": 8
       },
@@ -1108,7 +1174,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 25
+        "y": 30
       }
     },
     {
@@ -1121,7 +1187,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 26,
+        "y": 31,
         "w": 12,
         "h": 8
       },
@@ -1245,7 +1311,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 26,
+        "y": 31,
         "w": 12,
         "h": 8
       },

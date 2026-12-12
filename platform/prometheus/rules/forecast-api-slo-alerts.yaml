@@ -1,0 +1,136 @@
+# Alerts for forecast-api's SLOs, built on the recording rules in
+# forecast-api-slos.yaml.
+#
+# Multi-window, multi-burn-rate alerts from the Google SRE Workbook. A burn
+# rate is how fast the 30-day error budget is being used: 1 lasts exactly 30
+# days, 14.4 empties it in about 2 days.
+#
+#   Fast burn (page, critical):  over 14.4 for 1 h and for 5 min
+#                                = 2% of the monthly budget gone in an hour
+#   Slow burn (ticket, warning): over 6 for 6 h and for 30 min
+#                                = 5% of the monthly budget gone in 6 hours
+#
+# The long window shows the problem is real; the short window shows it is
+# still happening, so an alert clears soon after recovery.
+#
+# Staging and production only: development is for trying things out.
+#
+# Each alert also needs a minimum number of requests in its long window (on
+# average one a minute). With almost no traffic, a single failed request is
+# a 100% error ratio, and paging for that would be noise.
+#
+# Every alert carries namespace="openchoreo-observability-plane", because
+# Alertmanager's AlertmanagerConfig (alertmanagerconfig-discord.yaml) only
+# routes alerts whose namespace label matches its own namespace.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: forecast-api-slo-alerts
+  namespace: openchoreo-observability-plane
+  labels:
+    app.kubernetes.io/part-of: kalaguna
+spec:
+  groups:
+    - name: forecast-api-slo-alerts
+      interval: 30s
+      rules:
+        - alert: ForecastApiAvailabilityBurnFast
+          expr: |
+            (
+                environment:forecast_api_availability:burn_rate1h{environment=~"staging|production"} > 14.4
+              and
+                environment:forecast_api_availability:burn_rate5m > 14.4
+            )
+            and on (environment)
+              sum by (environment) (increase(forecast_api_requests_total{route!~"health_.*"}[1h])) >= 60
+          labels:
+            severity: critical
+            slo: availability
+            project: kalaguna
+            namespace: openchoreo-observability-plane
+          annotations:
+            summary: "forecast-api in {{ $labels.environment }} is failing requests fast enough to use its 30-day availability budget in about 2 days"
+            description: "Availability burn rate over the last hour is {{ $value | printf \"%.1f\" }} (alert above 14.4, also over 5 minutes). More than 7.2% of API requests are failing with a 5xx."
+            runbook_url: https://github.com/OmiraNimsath/Kalaguna/blob/develop/docs/runbook.md#forecastapiavailabilityburnfast
+            dashboard: "http://grafana.openchoreo.localhost:11080/d/kalaguna-slos?var-environment={{ $labels.environment }}"
+
+        - alert: ForecastApiAvailabilityBurnSlow
+          expr: |
+            (
+                environment:forecast_api_availability:burn_rate6h{environment=~"staging|production"} > 6
+              and
+                environment:forecast_api_availability:burn_rate30m > 6
+            )
+            and on (environment)
+              sum by (environment) (increase(forecast_api_requests_total{route!~"health_.*"}[6h])) >= 360
+          labels:
+            severity: warning
+            slo: availability
+            project: kalaguna
+            namespace: openchoreo-observability-plane
+          annotations:
+            summary: "forecast-api in {{ $labels.environment }} is failing requests fast enough to use its 30-day availability budget in about 5 days"
+            description: "Availability burn rate over the last 6 hours is {{ $value | printf \"%.1f\" }} (alert above 6, also over 30 minutes). More than 3% of API requests are failing with a 5xx."
+            runbook_url: https://github.com/OmiraNimsath/Kalaguna/blob/develop/docs/runbook.md#forecastapiavailabilityburnslow
+            dashboard: "http://grafana.openchoreo.localhost:11080/d/kalaguna-slos?var-environment={{ $labels.environment }}"
+
+        - alert: ForecastApiLatencyBurnFast
+          expr: |
+            (
+                environment:forecast_api_latency:burn_rate1h{environment=~"staging|production"} > 14.4
+              and
+                environment:forecast_api_latency:burn_rate5m > 14.4
+            )
+            and on (environment)
+              sum by (environment) (increase(forecast_api_requests_total{route!~"health_.*"}[1h])) >= 60
+          labels:
+            severity: critical
+            slo: latency
+            project: kalaguna
+            namespace: openchoreo-observability-plane
+          annotations:
+            summary: "forecast-api in {{ $labels.environment }} is slow often enough to use its 30-day latency budget in about 2 days"
+            description: "Latency burn rate over the last hour is {{ $value | printf \"%.1f\" }} (alert above 14.4, also over 5 minutes). More than 72% of API requests are taking longer than 500 ms."
+            runbook_url: https://github.com/OmiraNimsath/Kalaguna/blob/develop/docs/runbook.md#forecastapilatencyburnfast
+            dashboard: "http://grafana.openchoreo.localhost:11080/d/kalaguna-slos?var-environment={{ $labels.environment }}"
+
+        - alert: ForecastApiLatencyBurnSlow
+          expr: |
+            (
+                environment:forecast_api_latency:burn_rate6h{environment=~"staging|production"} > 6
+              and
+                environment:forecast_api_latency:burn_rate30m > 6
+            )
+            and on (environment)
+              sum by (environment) (increase(forecast_api_requests_total{route!~"health_.*"}[6h])) >= 360
+          labels:
+            severity: warning
+            slo: latency
+            project: kalaguna
+            namespace: openchoreo-observability-plane
+          annotations:
+            summary: "forecast-api in {{ $labels.environment }} is slow often enough to use its 30-day latency budget in about 5 days"
+            description: "Latency burn rate over the last 6 hours is {{ $value | printf \"%.1f\" }} (alert above 6, also over 30 minutes). More than 30% of API requests are taking longer than 500 ms."
+            runbook_url: https://github.com/OmiraNimsath/Kalaguna/blob/develop/docs/runbook.md#forecastapilatencyburnslow
+            dashboard: "http://grafana.openchoreo.localhost:11080/d/kalaguna-slos?var-environment={{ $labels.environment }}"
+
+        # The SLIs only count requests the service answers. If no pod can be
+        # scraped, nothing is counted and the burn-rate alerts stay quiet, so
+        # this one covers that gap: every target down, or no target at all
+        # (for example, the Deployment is gone).
+        - alert: ForecastApiDown
+          expr: |
+            sum by (environment) (up{component="forecast-api", environment=~"staging|production"}) == 0
+            or absent(up{component="forecast-api", environment="staging"})
+            or absent(up{component="forecast-api", environment="production"})
+          for: 3m
+          labels:
+            severity: critical
+            slo: availability
+            project: kalaguna
+            namespace: openchoreo-observability-plane
+          annotations:
+            summary: "No forecast-api pod in {{ $labels.environment }} has answered Prometheus for 3 minutes"
+            description: "Prometheus could not scrape any forecast-api pod in {{ $labels.environment }}. Requests that cannot reach the service are not counted by the SLIs, so the burn-rate alerts cannot see this."
+            runbook_url: https://github.com/OmiraNimsath/Kalaguna/blob/develop/docs/runbook.md#forecastapidown
+            dashboard: "http://grafana.openchoreo.localhost:11080/d/kalaguna-resources?var-environment={{ $labels.environment }}"
