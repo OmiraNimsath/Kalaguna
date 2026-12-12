@@ -63,6 +63,17 @@ k3d cluster stop openchoreo
 k3d cluster start openchoreo
 ```
 
+*Added on 2026-12-12:* both commands are needed after WSL has stopped on its own, too. When WSL stopped overnight, Docker's restart policy brought the node container back by itself when WSL next started, with the same broken DNS. `k3d cluster start` alone then reports the cluster as already running and changes nothing. The sign is image pulls failing with `lookup host.k3d.internal: no such host`.
+
+That overnight stop also cut off a write to the node container's log, leaving 911 NUL bytes in the middle of the file. `k3d cluster start` reads that log to find "k3s is up and running", Docker's log reader stops at the NUL bytes, and k3d waited for over 10 minutes without injecting the DNS records. With the cluster stopped, stripping the NUL bytes fixed it, and the next start took 28 s:
+
+```bash
+f=$(docker inspect -f '{{.LogPath}}' k3d-openchoreo-server-0)
+sudo sh -c "tr -d '\000' < $f > $f.clean && cat $f.clean > $f && rm $f.clean"
+```
+
+Keeping a WSL session open (problem 1) is what avoids both.
+
 ### 3. Pods take traffic before the app is listening
 
 Right after each deploy, the sample returned HTTP 503 ("connection refused") for 20–30 seconds, then worked. OpenRiti's default `deployment/service` component type sets no readiness, liveness or startup probe, so Kubernetes marks the pod ready as soon as it starts. A Ballerina service runs on the JVM and needs a few seconds before it listens.
@@ -80,7 +91,7 @@ The same type also gives each container a CPU limit of 100m and 256 MiB of memor
 - raise WSL's memory limit to 10 GB (the default here was 7.4 GiB, below the 8 GB the docs ask for)
 - raise the inotify instance limit from 128 to 512, as many pods watch files
 - keep a WSL session open (problem 1)
-- restart only with `k3d cluster start` (problem 2)
+- restart only with `k3d cluster stop` then `k3d cluster start` (problem 2)
 
 These are worth contributing to OpenRiti's docs.
 
