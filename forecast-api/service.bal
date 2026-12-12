@@ -71,15 +71,18 @@ isolated service class RequestTimer {
     }
 }
 
-# Records how long each request took, once its response is ready.
+# Records each response's status class and how long the request took.
 isolated service class ResponseTimer {
     *http:ResponseInterceptor;
 
-    isolated remote function interceptResponse(http:RequestContext ctx) returns http:NextService|error? {
+    isolated remote function interceptResponse(http:RequestContext ctx, http:Response res) returns http:NextService|error? {
         decimal|error started = ctx.getWithType(START_TIME_KEY);
         string|error route = ctx.getWithType(ROUTE_KEY);
-        if started is decimal && route is string {
-            recordLatency(route, time:monotonicNow() - started);
+        if route is string {
+            recordRequest(route, res.statusCode);
+            if started is decimal {
+                recordLatency(route, time:monotonicNow() - started);
+            }
         }
         return ctx.next();
     }

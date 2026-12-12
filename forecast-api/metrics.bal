@@ -26,6 +26,10 @@ final readonly & observe:StatisticConfig[] NO_STATISTICS = [];
 
 final readonly & string[] UPSTREAM_OUTCOMES = ["success", "timeout", "server_error", "client_error", "circuit_open", "connection_error", "invalid_response"];
 
+// Status classes for the request counter. The availability SLI counts 5xx
+// as failed and everything else as good: a 4xx is the client's mistake.
+final readonly & string[] STATUS_CLASSES = ["2xx", "3xx", "4xx", "5xx"];
+
 # A set of counters that share a name and differ by one label.
 isolated class LabelledCounter {
     private final map<observe:Counter> counters = {};
@@ -104,6 +108,36 @@ isolated class LatencyHistogram {
     }
 }
 
+# Requests per route and status class. Ballerina's built-in request counter
+# has the status too, but it labels each request with its raw URL (one
+# series per district) and also counts calls the service makes, so the
+# SLIs use this one, with the same routes as the latency histogram.
+isolated class RequestCounter {
+    private final map<observe:Counter> counters = {};
+
+    isolated function init(readonly & string[] routes) {
+        string name = "forecast_api_requests_total";
+        foreach string route in routes {
+            foreach string statusClass in STATUS_CLASSES {
+                // Registered up front, so the 5xx series exists (at 0)
+                // before the first failure and rates over it work at once.
+                observe:Counter counter = new (name, "Requests answered, by route and status class",
+                    {route, status_class: statusClass});
+                registerOrWarn(counter.register(), name);
+                lock {
+                    self.counters[route + "|" + statusClass] = counter;
+                }
+            }
+        }
+    }
+
+    isolated function increment(string route, string statusClass) {
+        lock {
+            incrementIfPresent(self.counters[route + "|" + statusClass]);
+        }
+    }
+}
+
 isolated function incrementIfPresent(observe:Counter? counter) {
     if counter is observe:Counter {
         counter.increment();
@@ -130,6 +164,8 @@ final observe:Gauge breakerState = new ("forecast_api_circuit_breaker_state",
 
 final LatencyHistogram requestLatency = new (ROUTES);
 
+final RequestCounter requestCounts = new (ROUTES);
+
 function init() {
     registerOrWarn(breakerState.register(), "forecast_api_circuit_breaker_state");
 }
@@ -152,6 +188,27 @@ isolated function recordBreakerState(float value) {
 
 isolated function recordLatency(string route, decimal seconds) {
     requestLatency.observe(route, seconds);
+}
+
+isolated function recordRequest(string route, int statusCode) {
+    requestCounts.increment(route, statusClassOf(statusCode));
+}
+
+# Groups an HTTP status code into its class.
+#
+# + statusCode - the response's status code
+# + return - "5xx", "4xx" or "3xx"; anything below 300 counts as "2xx"
+isolated function statusClassOf(int statusCode) returns string {
+    if statusCode >= 500 {
+        return "5xx";
+    }
+    if statusCode >= 400 {
+        return "4xx";
+    }
+    if statusCode >= 300 {
+        return "3xx";
+    }
+    return "2xx";
 }
 
 # Maps a request path to its route label, so labels stay few and fixed.

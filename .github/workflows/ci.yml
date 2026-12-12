@@ -44,3 +44,76 @@ jobs:
           path: forecast-api/target/report/
           if-no-files-found: ignore
           retention-days: 14
+
+  platform:
+    name: platform manifests and rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # promtool from the Prometheus version OpenRiti v1.3.4 runs.
+      PROMETHEUS_VERSION: 3.15.1
+      KUBECONFORM_VERSION: 0.8.0
+      KUBERNETES_VERSION: 1.36.1
+      OPENRITI_VERSION: v1.3.4
+      # Schemas for Prometheus Operator and Argo resources, pinned to a commit.
+      CRDS_CATALOG_COMMIT: d2e317b7e8745be8edec578f8fab731be1a4a345
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install promtool
+        run: |
+          name="prometheus-${PROMETHEUS_VERSION}.linux-amd64"
+          base="https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$base/$name.tar.gz"
+          curl -fsSLO "$base/sha256sums.txt"
+          grep " $name.tar.gz\$" sha256sums.txt | sha256sum -c -
+          tar xzf "$name.tar.gz" "$name/promtool"
+          sudo install "$name/promtool" /usr/local/bin/promtool
+          promtool --version | head -1
+
+      - name: Check and test Prometheus rules
+        run: scripts/test-rules.sh
+
+      - name: Install kubeconform
+        run: |
+          base="https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$base/kubeconform-linux-amd64.tar.gz"
+          curl -fsSLO "$base/CHECKSUMS"
+          grep " kubeconform-linux-amd64.tar.gz\$" CHECKSUMS | sha256sum -c -
+          tar xzf kubeconform-linux-amd64.tar.gz kubeconform
+          sudo install kubeconform /usr/local/bin/kubeconform
+
+      # OpenRiti's resources are not in any public schema catalog, so their
+      # schemas come from the CRDs in OpenRiti's own repository, at the
+      # version the cluster runs.
+      - name: Build schemas for OpenRiti's resources
+        run: |
+          mkdir -p "$RUNNER_TEMP/schemas"
+          base="https://raw.githubusercontent.com/openchoreo/openchoreo/${OPENRITI_VERSION}/install/helm/openchoreo-control-plane/crds"
+          for crd in clustertraits components projects projectreleasebindings releasebindings; do
+            curl -fsSL "$base/openchoreo.dev_${crd}.yaml" -o "$RUNNER_TEMP/$crd.yaml"
+            kind="$(yq '.spec.names.kind | downcase' "$RUNNER_TEMP/$crd.yaml")"
+            yq -o=json -I=0 '.spec.versions[] | {"name": .name, "schema": .schema.openAPIV3Schema}' "$RUNNER_TEMP/$crd.yaml" |
+              while read -r version; do
+                jq '.schema' <<<"$version" > "$RUNNER_TEMP/schemas/${kind}_$(jq -r .name <<<"$version").json"
+              done
+          done
+          ls "$RUNNER_TEMP/schemas"
+
+      # Helm values files (values-*.yaml) and promtool tests are not
+      # Kubernetes objects, so they are not passed in.
+      - name: Validate Kubernetes manifests
+        run: |
+          mapfile -t manifests < <(
+            find platform -name '*.yaml' \
+              ! -name 'values-*.yaml' ! -path 'platform/prometheus/tests/*' | sort
+          )
+          printf '%s\n' "${manifests[@]}"
+          kubeconform -strict -summary \
+            -kubernetes-version "$KUBERNETES_VERSION" \
+            -schema-location default \
+            -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/${CRDS_CATALOG_COMMIT}/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
+            -schema-location "$RUNNER_TEMP/schemas/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
+            "${manifests[@]}"

@@ -91,6 +91,17 @@ function testRouteLabels() {
 }
 
 @test:Config {}
+function testStatusClasses() {
+    test:assertEquals(statusClassOf(200), "2xx");
+    test:assertEquals(statusClassOf(304), "3xx");
+    test:assertEquals(statusClassOf(400), "4xx");
+    test:assertEquals(statusClassOf(404), "4xx");
+    test:assertEquals(statusClassOf(499), "4xx");
+    test:assertEquals(statusClassOf(500), "5xx");
+    test:assertEquals(statusClassOf(503), "5xx");
+}
+
+@test:Config {}
 function testUpstreamErrorClassification() {
     test:assertEquals(classifyUpstreamError(error http:IdleTimeoutError("timed out")), "timeout");
     test:assertEquals(classifyUpstreamError(error http:UpstreamServiceUnavailableError("breaker open")), "circuit_open");

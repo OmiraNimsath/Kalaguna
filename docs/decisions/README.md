@@ -22,4 +22,17 @@ What was chosen.
 What gets easier, what gets harder, and what was given up.
 ```
 
-The decisions made during planning are listed in section 17 of [PROJECT_PLAN.md](../../PROJECT_PLAN.md). They will be written up here as full records.
+The decisions made during planning are listed in section 17 of [PROJECT_PLAN.md](../../PROJECT_PLAN.md); 0001 to 0006 write up the significant ones.
+
+## Records
+
+| No. | Decision | Date |
+|---|---|---|
+| [0001](0001-openriti-as-the-platform.md) | OpenRiti as the platform | 2026-12-11 |
+| [0002](0002-ballerina-for-the-service.md) | Ballerina for the service | 2026-12-11 |
+| [0003](0003-openriti-s-own-prometheus.md) | OpenRiti's own Prometheus for the service's metrics | 2026-12-11 |
+| [0004](0004-open-meteo-with-a-stub-in-staging.md) | Open-Meteo, with a stub in staging | 2026-12-11 |
+| [0005](0005-ec2-and-k3d-for-the-aws-proof.md) | EC2 and k3d for the AWS proof, not EKS | 2026-12-11 |
+| [0006](0006-gitflow.md) | GitFlow | 2026-12-11 |
+| [0007](0007-a-trait-opens-the-metrics-port.md) | A trait opens the metrics port to Prometheus | 2026-12-12 |
+| [0008](0008-slis-from-the-service-s-own-metrics.md) | SLIs from the service's own metrics, as recording rules | 2026-12-12 |
