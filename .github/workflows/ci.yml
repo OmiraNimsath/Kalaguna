@@ -53,6 +53,7 @@ jobs:
       # promtool from the Prometheus version OpenRiti v1.3.4 runs.
       PROMETHEUS_VERSION: 3.15.1
       KUBECONFORM_VERSION: 0.8.0
+      K6_VERSION: 2.4.0
       KUBERNETES_VERSION: 1.36.1
       OPENRITI_VERSION: v1.3.4
       # Schemas for Prometheus Operator and Argo resources, pinned to a commit.
@@ -92,7 +93,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/schemas"
           base="https://raw.githubusercontent.com/openchoreo/openchoreo/${OPENRITI_VERSION}/install/helm/openchoreo-control-plane/crds"
-          for crd in clustertraits components projects projectreleasebindings releasebindings; do
+          for crd in clustertraits components projects projectreleasebindings releasebindings workloads; do
             curl -fsSL "$base/openchoreo.dev_${crd}.yaml" -o "$RUNNER_TEMP/$crd.yaml"
             kind="$(yq '.spec.names.kind | downcase' "$RUNNER_TEMP/$crd.yaml")"
             yq -o=json -I=0 '.spec.versions[] | {"name": .name, "schema": .schema.openAPIV3Schema}' "$RUNNER_TEMP/$crd.yaml" |
@@ -120,3 +121,23 @@ jobs:
 
       - name: Check Grafana dashboards
         run: scripts/check-dashboards.sh
+
+      - name: Install k6
+        run: |
+          base="https://github.com/grafana/k6/releases/download/v${K6_VERSION}"
+          name="k6-v${K6_VERSION}-linux-amd64"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$base/$name.tar.gz"
+          curl -fsSLO "$base/k6-v${K6_VERSION}-checksums.txt"
+          grep " $name.tar.gz\$" "k6-v${K6_VERSION}-checksums.txt" | sha256sum -c -
+          tar xzf "$name.tar.gz" "$name/k6"
+          sudo install "$name/k6" /usr/local/bin/k6
+
+      # k6 inspect parses each script and resolves its options without
+      # sending any traffic.
+      - name: Check k6 scripts
+        run: |
+          for script in load/steady.js load/spike.js; do
+            k6 inspect "$script" > /dev/null
+            echo "ok   $script"
+          done
