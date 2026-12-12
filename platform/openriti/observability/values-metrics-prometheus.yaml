@@ -2,12 +2,22 @@
 # "observability-metrics-prometheus" (chart 0.8.0, namespace
 # openchoreo-observability-plane).
 #
-# The chart limits the Prometheus operator to 40m CPU, with a 1-second
-# liveness timeout and no initial delay. On start-up the operator has to list
-# and watch every resource it manages, which at 40m takes longer than the
-# 30 seconds the liveness probe allows, so after every cluster restart it was
-# killed before it was ready (94 restarts in one night). 500m lets it start
-# in a few seconds; at idle it still uses only a few millicores.
+# Prometheus operator start-up. The chart gives the operator 40m CPU and a
+# liveness probe with a 1-second timeout, no initial delay and 3 failures
+# 10 s apart, so it is killed if /healthz does not answer within about 30 s
+# of starting. On start-up the operator lists and watches every resource it
+# manages, and with OpenRiti's planes, projects and builds that took longer
+# than 30 s: it restarted 94 times in one night at 40m, and still 13 times at
+# 500m, each time killed while "waiting for caches to sync". Measured cache
+# syncs took from 45 s to over 90 s. The CPU limit is raised to 500m and the
+# liveness probe waits 120 s before its first check.
+#
+# Retention. The availability and latency SLOs are measured over 30 rolling
+# days, so Prometheus has to keep at least 30 days; OpenRiti keeps 10. It is
+# raised to 35 days. On 2026-12-12 Prometheus held about 155,000 series
+# (almost all of them OpenRiti's own Kubernetes metrics) and stored about
+# 236 MB a day, so the size cap goes from 8 GiB to 9 GiB, which holds about
+# 40 days and leaves 1 GiB free on the 10 GiB volume.
 #
 # Apply on top of the values OpenRiti's install set:
 #   helm upgrade observability-metrics-prometheus \
@@ -23,3 +33,9 @@ kube-prometheus-stack:
       limits:
         cpu: 500m
         memory: 60Mi
+    livenessProbe:
+      initialDelaySeconds: 120
+  prometheus:
+    prometheusSpec:
+      retention: 35d
+      retentionSize: 9GiB
