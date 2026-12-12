@@ -1,0 +1,24 @@
+# Extra Helm values for ThunderID, the identity provider OpenRiti v1.3.4
+# installs as release "thunder" (chart thunderid 1.0.1, namespace thunder).
+#
+# OpenRiti's install leaves the chart's CPU limit at 200m. ThunderID hashes the
+# client secret on every token request, which takes about 170 ms of CPU, so at
+# 200m one request takes 0.85-1.1 s even on an idle cluster. During a build the
+# pod was throttled past its 1-second probe timeouts, its readiness dropped,
+# and the build's generate-workload-cr step failed to get a token
+# (curl exit 22). A 1-CPU limit leaves the request at roughly 0.2 s.
+#
+# Apply on top of the values OpenRiti's install set:
+#   helm upgrade thunder oci://ghcr.io/thunder-id/helm-charts/thunderid \
+#     --version 1.0.1 -n thunder --reuse-values -f values-resources.yaml
+#
+# The chart's only pre-upgrade hook re-creates thunder-db-credentials with the
+# same fixed values, so the upgrade does not touch users, clients or tokens.
+deployment:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 50Mi
+    limits:
+      cpu: "1"
+      memory: 100Mi
