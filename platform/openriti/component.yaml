@@ -72,3 +72,11 @@ spec:
           periodSeconds: 10
           failureThreshold: 3
           timeoutSeconds: 2
+    # Lets OpenRiti's Prometheus reach the metrics port, which OpenRiti's
+    # own NetworkPolicy keeps closed to other namespaces. Kalaguna's trait,
+    # in traits/prometheus-scrape.yaml.
+    - kind: ClusterTrait
+      name: prometheus-scrape
+      instanceName: metrics
+      parameters:
+        port: 9797
