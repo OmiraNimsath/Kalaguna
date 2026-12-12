@@ -91,19 +91,21 @@ Metrics are served in Prometheus format on port **9797** at `/metrics`, separate
 
 | Metric | Labels | What it shows |
 |---|---|---|
-| `requests_total` | `http_url`, `http_status_code_group`, ... | Ballerina's built-in request counter, for the availability SLI |
+| `forecast_api_requests_total` | `route`, `status_class` | Requests answered, by route and 2xx/3xx/4xx/5xx, for the availability SLI |
 | `forecast_api_request_duration_seconds` | `route`, `le` | Latency histogram per route. Its 0.5 s bucket is there for the latency SLI. |
 | `forecast_api_cache_requests_total` | `result` (`hit`, `miss`) | Cache behaviour |
 | `forecast_api_upstream_calls_total` | `outcome` | Upstream calls: `success`, `timeout`, `server_error`, `circuit_open`, ... |
 | `forecast_api_stale_responses_total` | `reason` | Responses served from stale cache |
 | `forecast_api_circuit_breaker_state` | | 0 closed, 1 half-open, 2 open |
 
+`route` is one of `districts`, `weather`, `forecast`, `health_live`, `health_ready` and `other`. The district is never a label, so the number of series stays fixed. Ballerina's built-in metrics (`requests_total`, `response_time_seconds`, ...) are exported too; they label each request with its raw URL and also count the service's own calls to Open-Meteo, so the SLIs use the counters above.
+
 Ballerina's exporter has two quirks worth knowing:
 
-- It adds `_value` to counter and gauge names, so `requests_total` is exported as `requests_total_value`.
+- It adds `_value` to counter and gauge names, so `forecast_api_requests_total` is exported as `forecast_api_requests_total_value`.
 - It replaces characters such as `/`, `{` and `+` in label values with `_`. Route labels therefore use plain words (`weather`, `forecast`, ...), and the histogram's `le="+Inf"` bucket comes out as `le="_Inf"`.
 
-The plan is to correct both when Prometheus scrapes the service, so dashboards and rules can use the standard names.
+Prometheus corrects both when it scrapes the service, so dashboards and rules use the standard names: see [platform/prometheus](../platform/prometheus/README.md).
 
 ## Running it locally
 
@@ -124,6 +126,9 @@ OpenRiti builds this folder with its Ballerina buildpack. [workload.yaml](worklo
 - `metrics` (9797) is a port on the component's Service with project visibility, so Prometheus can scrape it, but it has no gateway route.
 
 The buildpack deletes the source folder from the image, so `Config.toml` is not in it. `workload.yaml` has OpenRiti mount the file at `/etc/forecast-api/Config.toml` and points `BAL_CONFIG_FILES` at it. Each environment can replace that file through its ReleaseBinding.
+
+`workload.yaml` also sizes the JVM through `JAVA_TOOL_OPTIONS`: a 160 MiB heap, caps on metaspace, code cache and direct memory, 2 CPUs, and exit on heap exhaustion. Normally the JVM sizes itself from its container's limits, but the JDK 21.0.5 the buildpack installs looks at `/proc/cgroups` first, where WSL2's kernel lists the memory controller as disabled. It then ignores the limits and sizes itself for the whole machine: a 2.4 GiB heap ceiling and 85 threads inside a 512 MiB container, which was OOMKilled after 12 minutes. With the caps, a pod starts at about 225 MiB and stayed near 300 MiB under 160 requests a second.
+
 ## Tests
 
 `bal test` runs:

@@ -59,17 +59,23 @@ kubectl create --dry-run=client -o json -f "${ENV_DIR}/${target}.yaml" |
   kubectl apply -f -
 
 deadline=$((SECONDS + TIMEOUT_SECONDS))
-while :; do
-  status="$(binding_json "$target" | ready_status || true)"
-  [ "$status" = "True" ] && break
-  if [ "$SECONDS" -ge "$deadline" ]; then
-    echo "${target} was not ready after ${TIMEOUT_SECONDS}s. Conditions:" >&2
-    binding_json "$target" |
-      jq -r '.status.conditions[]? | "  \(.type)=\(.status) \(.reason): \(.message)"' >&2
-    exit 1
-  fi
-  sleep 5
-done
+
+# Waits until OpenRiti reports the target Ready for its current spec.
+wait_until_ready() {
+  while :; do
+    status="$(binding_json "$target" | ready_status || true)"
+    [ "$status" = "True" ] && return 0
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "${target} was not ready after ${TIMEOUT_SECONDS}s. Conditions:" >&2
+      binding_json "$target" |
+        jq -r '.status.conditions[]? | "  \(.type)=\(.status) \(.reason): \(.message)"' >&2
+      exit 1
+    fi
+    sleep 5
+  done
+}
+
+wait_until_ready
 
 # OpenRiti can report Ready while the Deployment still describes the old
 # pods, so also wait for Kubernetes to finish replacing them.
@@ -89,4 +95,10 @@ if ! kubectl rollout status "deployment/${deploy_name}" -n "$deploy_ns" \
   echo "${target}: the rollout did not finish within ${TIMEOUT_SECONDS}s." >&2
   exit 1
 fi
+
+# While it notices the rollout, OpenRiti briefly reports the binding not
+# ready, then Ready again. Waiting for that keeps the next promotion, which
+# checks this environment, from starting in the gap.
+sleep 5
+wait_until_ready
 echo "${target} is ready on ${release}."

@@ -29,6 +29,21 @@ configurations:
   env:
     - name: BAL_CONFIG_FILES
       value: /etc/forecast-api/Config.toml
+    # Sizes the JVM for its 512 MiB, sub-1-CPU container. The JVM normally
+    # reads those limits from the container's cgroup, but it first checks
+    # /proc/cgroups, where WSL2's kernel lists the memory controller as
+    # disabled, so the JDK 21.0.5 the buildpack installs ignores the limits
+    # and sizes itself for the whole machine: a 2.4 GiB heap ceiling, 14 CPUs
+    # and 85 threads. Memory crept up until the container was OOMKilled. These
+    # caps add up to about 350 MiB, leaving room for threads and the JVM itself.
+    #   Heap 160 MiB; metaspace 96 MiB (37 MiB used); JIT code cache 48 MiB;
+    #   Netty direct buffers 48 MiB; 2 CPUs for GC and compiler threads;
+    #   exit on heap exhaustion so Kubernetes restarts a clean process.
+    - name: JAVA_TOOL_OPTIONS
+      value: >-
+        -Xms64m -Xmx160m -XX:MaxMetaspaceSize=96m -XX:ReservedCodeCacheSize=48m
+        -XX:MaxDirectMemorySize=48m -XX:ActiveProcessorCount=2
+        -XX:+ExitOnOutOfMemoryError
   files:
     - name: Config.toml
       mountPath: /etc/forecast-api
