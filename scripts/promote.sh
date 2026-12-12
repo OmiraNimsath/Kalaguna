@@ -61,10 +61,7 @@ kubectl create --dry-run=client -o json -f "${ENV_DIR}/${target}.yaml" |
 deadline=$((SECONDS + TIMEOUT_SECONDS))
 while :; do
   status="$(binding_json "$target" | ready_status || true)"
-  if [ "$status" = "True" ]; then
-    echo "${target} is ready on ${release}."
-    exit 0
-  fi
+  [ "$status" = "True" ] && break
   if [ "$SECONDS" -ge "$deadline" ]; then
     echo "${target} was not ready after ${TIMEOUT_SECONDS}s. Conditions:" >&2
     binding_json "$target" |
@@ -73,3 +70,23 @@ while :; do
   fi
   sleep 5
 done
+
+# OpenRiti can report Ready while the Deployment still describes the old
+# pods, so also wait for Kubernetes to finish replacing them.
+read -r deploy_ns deploy_name <<<"$(
+  kubectl get deployment -A \
+    -l "openchoreo.dev/component=${COMPONENT},openchoreo.dev/environment=${target}" \
+    -o jsonpath='{.items[0].metadata.namespace} {.items[0].metadata.name}'
+)"
+if [ -z "${deploy_name:-}" ]; then
+  echo "${target}: no ${COMPONENT} Deployment found." >&2
+  exit 1
+fi
+remaining=$((deadline - SECONDS))
+[ "$remaining" -gt 0 ] || remaining=1
+if ! kubectl rollout status "deployment/${deploy_name}" -n "$deploy_ns" \
+     --timeout="${remaining}s" >/dev/null; then
+  echo "${target}: the rollout did not finish within ${TIMEOUT_SECONDS}s." >&2
+  exit 1
+fi
+echo "${target} is ready on ${release}."
