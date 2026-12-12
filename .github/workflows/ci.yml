@@ -102,13 +102,13 @@ jobs:
           done
           ls "$RUNNER_TEMP/schemas"
 
-      # Helm values files (values-*.yaml) and promtool tests are not
+      # Helm values files (values*.yaml) and promtool tests are not
       # Kubernetes objects, so they are not passed in.
       - name: Validate Kubernetes manifests
         run: |
           mapfile -t manifests < <(
             find platform -name '*.yaml' \
-              ! -name 'values-*.yaml' ! -path 'platform/prometheus/tests/*' | sort
+              ! -name 'values*.yaml' ! -path 'platform/prometheus/tests/*' | sort
           )
           printf '%s\n' "${manifests[@]}"
           kubeconform -strict -summary \
@@ -117,3 +117,6 @@ jobs:
             -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/${CRDS_CATALOG_COMMIT}/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
             -schema-location "$RUNNER_TEMP/schemas/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
             "${manifests[@]}"
+
+      - name: Check Grafana dashboards
+        run: scripts/check-dashboards.sh
