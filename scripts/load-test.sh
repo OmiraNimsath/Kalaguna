@@ -6,7 +6,7 @@
 #
 # Only staging: its upstream is the recorded-response stub, so no load reaches
 # Open-Meteo. The k6 summary is saved as
-# load/results/<date>-<image tag>-<test>.json, with the release and the start
+# load/results/<start time>-<image tag>-<test>.json, with the release and the start
 # and end times, so each result can be matched to a version and to Grafana.
 # Extra arguments go to k6, for example -e DURATION=2m for a short trial.
 #
@@ -23,9 +23,9 @@ esac
 release="$(kubectl get releasebinding forecast-api-staging -n default -o jsonpath='{.spec.releaseName}')"
 image="$(kubectl get componentrelease "$release" -n default -o jsonpath='{.spec.workload.container.image}')"
 tag="${image##*:}"
-date="$(date -u +%Y-%m-%d)"
+stamp="$(date -u +%Y-%m-%dT%H%MZ)"
 mkdir -p "$ROOT/load/results"
-out="$ROOT/load/results/${date}-${tag}-${test}.json"
+out="$ROOT/load/results/${stamp}-${tag}-${test}.json"
 
 echo "k6 $test against staging: release $release, image $tag"
 started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
