@@ -2,6 +2,22 @@
 
 Kalaguna's definitions for OpenRiti v1.3.4, and the changes made to OpenRiti's own k3d install so it stays healthy on a laptop.
 
+## Kalaguna on OpenRiti
+
+| File | What it defines |
+|---|---|
+| `project.yaml` | The `kalaguna` project on OpenRiti's default pipeline (development → staging → production), and one ProjectReleaseBinding per environment |
+| `component.yaml` | `forecast-api` as a service: built from `develop` with the Ballerina buildpack and the build cache, deployed to development after every build, with startup, readiness and liveness probes |
+
+Apply them in that order:
+
+```bash
+kubectl apply -f project.yaml
+kubectl apply -f component.yaml
+```
+
+The ProjectReleaseBindings matter: they make OpenRiti create the project's namespace in each environment. The portal adds them when a project is created there, but applying a Project from YAML does not, and without them the first deploy failed with `namespaces "dp-default-kalaguna-development-..." not found`.
+
 ## Changes to OpenRiti's install
 
 OpenRiti's k3d install is used as released, with these additions. Each file explains its change at the top and gives the command that applies it.

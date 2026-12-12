@@ -1,0 +1,74 @@
+# forecast-api as an OpenRiti service component.
+#
+# OpenRiti builds it from develop with its Ballerina buildpack and deploys
+# each build to development. Staging and production get a release only when
+# it is promoted (scripts/promote.sh). Per-environment settings live in
+# environments/.
+apiVersion: openchoreo.dev/v1alpha1
+kind: Component
+metadata:
+  name: forecast-api
+  namespace: default
+  annotations:
+    openchoreo.dev/display-name: forecast-api
+    openchoreo.dev/description: Current weather and daily forecasts from Open-Meteo
+spec:
+  owner:
+    projectName: kalaguna
+  componentType:
+    kind: ClusterComponentType
+    name: deployment/service
+  autoDeploy: true
+  workflow:
+    kind: ClusterWorkflow
+    name: ballerina-buildpack-builder
+    parameters:
+      repository:
+        url: https://github.com/OmiraNimsath/Kalaguna
+        revision:
+          branch: develop
+        appPath: /forecast-api
+      cache:
+        mirror:
+          enabled: true
+        layers:
+          mode: reuse
+  traits:
+    # OpenRiti's default service type has no probes, so every rollout sent
+    # traffic to pods that were still starting.
+    - kind: ClusterTrait
+      name: health-probes
+      instanceName: probes
+      parameters:
+        containerName: main
+        # The JVM needs a few seconds to start. Up to 60 s is allowed
+        # before liveness takes over.
+        startup:
+          enabled: true
+          handler:
+            httpGet:
+              path: /health/live
+              port: 8080
+          periodSeconds: 2
+          failureThreshold: 30
+          timeoutSeconds: 2
+        # Readiness does not depend on Open-Meteo, so an upstream outage
+        # never takes every pod out of service.
+        readiness:
+          enabled: true
+          handler:
+            httpGet:
+              path: /health/ready
+              port: 8080
+          periodSeconds: 5
+          failureThreshold: 3
+          timeoutSeconds: 2
+        liveness:
+          enabled: true
+          handler:
+            httpGet:
+              path: /health/live
+              port: 8080
+          periodSeconds: 10
+          failureThreshold: 3
+          timeoutSeconds: 2
