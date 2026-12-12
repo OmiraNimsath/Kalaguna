@@ -1,0 +1,21 @@
+# forecast-api in staging. Sized like production, because load tests and
+# failure drills run here. scripts/promote.sh sets releaseName.
+apiVersion: openchoreo.dev/v1alpha1
+kind: ReleaseBinding
+metadata:
+  name: forecast-api-staging
+  namespace: default
+spec:
+  owner:
+    projectName: kalaguna
+    componentName: forecast-api
+  environment: staging
+  componentTypeEnvironmentConfigs:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 200m
+        memory: 320Mi
+      limits:
+        cpu: "1"
+        memory: 512Mi

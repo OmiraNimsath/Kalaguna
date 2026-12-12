@@ -1,0 +1,21 @@
+# forecast-api in production. Two replicas, so one pod can restart or be
+# rescheduled without an outage. scripts/promote.sh sets releaseName.
+apiVersion: openchoreo.dev/v1alpha1
+kind: ReleaseBinding
+metadata:
+  name: forecast-api-production
+  namespace: default
+spec:
+  owner:
+    projectName: kalaguna
+    componentName: forecast-api
+  environment: production
+  componentTypeEnvironmentConfigs:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 200m
+        memory: 320Mi
+      limits:
+        cpu: "1"
+        memory: 512Mi

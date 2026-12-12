@@ -1,0 +1,25 @@
+# Extra Helm values for OpenRiti's metrics module, release
+# "observability-metrics-prometheus" (chart 0.8.0, namespace
+# openchoreo-observability-plane).
+#
+# The chart limits the Prometheus operator to 40m CPU, with a 1-second
+# liveness timeout and no initial delay. On start-up the operator has to list
+# and watch every resource it manages, which at 40m takes longer than the
+# 30 seconds the liveness probe allows, so after every cluster restart it was
+# killed before it was ready (94 restarts in one night). 500m lets it start
+# in a few seconds; at idle it still uses only a few millicores.
+#
+# Apply on top of the values OpenRiti's install set:
+#   helm upgrade observability-metrics-prometheus \
+#     oci://ghcr.io/openchoreo/helm-charts/observability-metrics-prometheus \
+#     --version 0.8.0 -n openchoreo-observability-plane \
+#     --reuse-values -f values-metrics-prometheus.yaml
+kube-prometheus-stack:
+  prometheusOperator:
+    resources:
+      requests:
+        cpu: 20m
+        memory: 30Mi
+      limits:
+        cpu: 500m
+        memory: 60Mi

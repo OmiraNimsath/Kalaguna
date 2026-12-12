@@ -1,0 +1,23 @@
+# Extra Helm values for OpenRiti's tracing module, release
+# "observability-traces-opensearch" (chart observability-tracing-opensearch
+# 0.8.0, namespace openchoreo-observability-plane).
+#
+# The chart limits the OpenTelemetry collector to 100m CPU, with a 1-second
+# liveness timeout and no initial delay. After a cluster restart it could not
+# start within the 30 seconds the liveness probe allows and was restarted in a
+# loop (88 restarts in one night). 500m lets it start; at idle it uses far
+# less.
+#
+# Apply on top of the values OpenRiti's install set:
+#   helm upgrade observability-traces-opensearch \
+#     oci://ghcr.io/openchoreo/helm-charts/observability-tracing-opensearch \
+#     --version 0.8.0 -n openchoreo-observability-plane \
+#     --reuse-values -f values-traces-opensearch.yaml
+opentelemetry-collector:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 100Mi
+    limits:
+      cpu: 500m
+      memory: 200Mi

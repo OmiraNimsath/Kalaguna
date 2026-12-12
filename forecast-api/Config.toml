@@ -1,4 +1,5 @@
-# Local defaults for `bal run`. No secrets belong here.
+# Runtime config for `bal run` and, through workload.yaml, for OpenRiti.
+# No secrets belong here.
 #
 # The service's own settings (upstream URL, cache times, timeouts,
 # retries, circuit breaker) have defaults in config.bal. Override any of

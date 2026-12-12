@@ -1,0 +1,182 @@
+# Helm values for OpenRiti's optional build cache (Zot v2.1.17, chart
+# project-zot/zot 0.1.117), installed as release "build-cache" in
+# openchoreo-workflow-plane.
+#
+# Copied from the values OpenRiti v1.3.4 documents, with two Kalaguna changes.
+#
+# 1. "deleteUntagged": false on the mirror/** retention policy.
+#
+#    OpenRiti's build templates pin the builder and run images by digest, so
+#    the copies Zot mirrors from ghcr.io and docker.io carry no tag. When a
+#    policy leaves deleteUntagged unset, Zot treats it as true, and the
+#    retention delay falls back to gcDelay (2h here). Every GC run (each
+#    gcInterval, and once at start-up) therefore deleted the mirrored builder
+#    two hours after it was fetched, and the next build pulled it again.
+#
+#    The pinned digests only change when OpenRiti is upgraded, so keeping
+#    untagged mirror images costs little space; old ones can be deleted by
+#    hand after an upgrade.
+#
+# 2. GODEBUG=http2client=0 (the env list at the end).
+#
+#    Zot's on-demand sync of the Ballerina builder from ghcr.io failed twice
+#    after about 7 minutes with "stream error: PROTOCOL_ERROR; received from
+#    peer". While Zot waits on a sync it holds the client's request, and
+#    podman retries the mirror before falling back to ghcr.io, so a build
+#    stalled for 15 minutes or more. Turning off Go's HTTP/2 client made the
+#    next sync succeed. The same image downloads at about 8 MB/s from a plain
+#    pod over HTTP/2, so the fault is in Zot's sync client, not the network.
+#
+# Apply:
+#   helm upgrade build-cache project-zot/zot --version 0.1.117 \
+#     -n openchoreo-workflow-plane -f values-zot.yaml
+configFiles:
+  config.json: |-
+    {
+      "distSpecVersion": "1.1.0",
+      "storage": {
+        "rootDirectory": "/var/lib/registry",
+        "gc": true,
+        "gcDelay": "2h",
+        "gcInterval": "6h",
+        "retention": {
+          "policies": [
+            {
+              "repositories": ["build-cache/containerfile/**"],
+              "keepTags": {
+                "pushedWithin": "168h",
+                "pulledWithin": "168h",
+                "mostRecentlyPushedCount": 3,
+                "mostRecentlyPulledCount": 3
+              }
+            },
+            {
+              "repositories": ["build-cache/cnb/**"],
+              "keepTags": {
+                "pushedWithin": "168h",
+                "pulledWithin": "168h",
+                "mostRecentlyPushedCount": 3,
+                "mostRecentlyPulledCount": 3
+              }
+            },
+            {
+              "repositories": ["build-tmp/**"],
+              "keepTags": {
+                "pushedWithin": "1h",
+                "pulledWithin": "1h"
+              }
+            },
+            {
+              "repositories": ["mirror/**"],
+              "deleteUntagged": false,
+              "keepTags": {
+                "pushedWithin": "336h",
+                "pulledWithin": "336h",
+                "mostRecentlyPulledCount": 2
+              }
+            },
+            {
+              "repositories": ["**"],
+              "keepTags": {
+                "pushedWithin": "72h",
+                "pulledWithin": "72h",
+                "mostRecentlyPulledCount": 1
+              }
+            }
+          ]
+        }
+      },
+      "http": {
+        "address": "0.0.0.0",
+        "port": "5100",
+        "compat": ["docker2s2"]
+      },
+      "log": {
+        "level": "warn"
+      },
+      "extensions": {
+        "sync": {
+          "enable": true,
+          "registries": [
+            {
+              "urls": ["https://docker.io"],
+              "onDemand": true,
+              "tlsVerify": true,
+              "maxRetries": 3,
+              "retryDelay": "30s",
+              "content": [
+                {
+                  "prefix": "/**",
+                  "destination": "/mirror/docker.io",
+                  "stripPrefix": false
+                }
+              ]
+            },
+            {
+              "urls": ["https://gcr.io"],
+              "onDemand": true,
+              "tlsVerify": true,
+              "maxRetries": 3,
+              "retryDelay": "30s",
+              "content": [
+                {
+                  "prefix": "/**",
+                  "destination": "/mirror/gcr.io",
+                  "stripPrefix": false
+                }
+              ]
+            },
+            {
+              "urls": ["https://ghcr.io"],
+              "onDemand": true,
+              "tlsVerify": true,
+              "maxRetries": 3,
+              "retryDelay": "30s",
+              "content": [
+                {
+                  "prefix": "/**",
+                  "destination": "/mirror/ghcr.io",
+                  "stripPrefix": false
+                }
+              ]
+            },
+            {
+              "urls": ["https://quay.io"],
+              "onDemand": true,
+              "tlsVerify": true,
+              "maxRetries": 3,
+              "retryDelay": "30s",
+              "content": [
+                {
+                  "prefix": "/**",
+                  "destination": "/mirror/quay.io",
+                  "stripPrefix": false
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+fullnameOverride: build-cache
+httpGet:
+  port: 5100
+  scheme: HTTP
+image:
+  pullPolicy: IfNotPresent
+  repository: ghcr.io/project-zot/zot
+  tag: v2.1.17
+mountConfig: true
+persistence: true
+pvc:
+  accessModes:
+  - ReadWriteOnce
+  create: true
+  storage: 10Gi
+service:
+  port: 5100
+  type: ClusterIP
+env:
+  # Kalaguna change 2: see the header.
+  - name: GODEBUG
+    value: http2client=0

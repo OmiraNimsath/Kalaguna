@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Promotes forecast-api to the next environment in OpenRiti's pipeline.
+#
+#   scripts/promote.sh staging       # development -> staging
+#   scripts/promote.sh production    # staging -> production
+#
+# A promotion deploys the exact release (image and config snapshot) that is
+# running in the previous environment, with the target environment's own
+# settings from platform/openriti/environments/. Nothing is rebuilt.
+#
+# Needs kubectl (pointed at the OpenRiti cluster) and jq.
+set -euo pipefail
+
+COMPONENT=forecast-api
+NAMESPACE=default
+ENV_DIR="$(cd "$(dirname "$0")/.." && pwd)/platform/openriti/environments"
+TIMEOUT_SECONDS=300
+
+target="${1:-}"
+case "$target" in
+  staging)    source_env=development ;;
+  production) source_env=staging ;;
+  *)
+    echo "usage: $0 staging|production" >&2
+    exit 2
+    ;;
+esac
+
+binding_json() {
+  kubectl get releasebinding "${COMPONENT}-$1" -n "$NAMESPACE" -o json 2>/dev/null
+}
+
+# Ready only counts when OpenRiti has seen the binding's current spec.
+# Otherwise a re-promotion would read the previous release's Ready=True
+# and report success before anything rolled out.
+ready_status() {
+  jq -r '.metadata.generation as $g
+    | [.status.conditions[]? | select(.type == "Ready" and .observedGeneration == $g)][0].status
+    // "Unknown"'
+}
+
+source_binding="$(binding_json "$source_env")" || {
+  echo "No ${COMPONENT} release binding in ${source_env}." >&2
+  exit 1
+}
+release="$(jq -r '.spec.releaseName // empty' <<<"$source_binding")"
+if [ -z "$release" ]; then
+  echo "${source_env} has no release to promote." >&2
+  exit 1
+fi
+if [ "$(ready_status <<<"$source_binding")" != "True" ]; then
+  echo "${source_env} is not ready, so its release is not promoted." >&2
+  exit 1
+fi
+
+echo "Promoting ${release}: ${source_env} -> ${target}"
+kubectl create --dry-run=client -o json -f "${ENV_DIR}/${target}.yaml" |
+  jq --arg release "$release" '.spec.releaseName = $release' |
+  kubectl apply -f -
+
+deadline=$((SECONDS + TIMEOUT_SECONDS))
+while :; do
+  status="$(binding_json "$target" | ready_status || true)"
+  if [ "$status" = "True" ]; then
+    echo "${target} is ready on ${release}."
+    exit 0
+  fi
+  if [ "$SECONDS" -ge "$deadline" ]; then
+    echo "${target} was not ready after ${TIMEOUT_SECONDS}s. Conditions:" >&2
+    binding_json "$target" |
+      jq -r '.status.conditions[]? | "  \(.type)=\(.status) \(.reason): \(.message)"' >&2
+    exit 1
+  fi
+  sleep 5
+done

@@ -43,6 +43,3 @@ configurable int freshSeconds = 900;
 # Cached weather younger than this may be served as stale when the
 # upstream is failing, in seconds. Older data is never served.
 configurable int staleLimitSeconds = 21600;
-
-# Path to the district data file, relative to the working directory.
-configurable string districtsFile = "data/districts.json";

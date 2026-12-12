@@ -1,5 +1,3 @@
-import ballerina/io;
-
 # One of Sri Lanka's 25 districts, located at its main town.
 type District record {|
     # URL-safe lowercase name, such as `nuwara-eliya`
@@ -14,31 +12,24 @@ type District record {|
     int geonamesId;
 |};
 
-type DistrictFile record {|
-    string 'source;
-    District[] districts;
-|};
-
 const int MIN_DAYS = 1;
 const int MAX_DAYS = 7;
 const int DEFAULT_DAYS = 3;
 
-// Loaded once at startup. If the file is missing or invalid the service
-// refuses to start, which is louder and safer than serving partial data.
-final readonly & map<District> districtsBySlug = check loadDistricts(districtsFile);
+// Indexed once at startup. A duplicate slug stops the service from starting,
+// which is louder and safer than serving the wrong district.
+final readonly & map<District> districtsBySlug = check indexDistricts(districtData);
 final readonly & District[] districtList = districtsBySlug.toArray().cloneReadOnly();
 
-# Reads and checks the district data file.
+# Indexes districts by slug and rejects duplicates.
 #
-# + path - path to the JSON data file
-# + return - districts keyed by slug, or an error if the file is invalid
-isolated function loadDistricts(string path) returns readonly & map<District>|error {
-    json raw = check io:fileReadJson(path);
-    DistrictFile file = check raw.cloneWithType();
+# + districts - the district data
+# + return - districts keyed by slug, or an error if a slug appears twice
+isolated function indexDistricts(readonly & District[] districts) returns readonly & map<District>|error {
     map<District> bySlug = {};
-    foreach District district in file.districts {
+    foreach District district in districts {
         if bySlug.hasKey(district.slug) {
-            return error(string `duplicate district slug '${district.slug}' in ${path}`);
+            return error(string `duplicate district slug '${district.slug}'`);
         }
         bySlug[district.slug] = district;
     }
