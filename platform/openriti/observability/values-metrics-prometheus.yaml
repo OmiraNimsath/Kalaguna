@@ -12,12 +12,25 @@
 # syncs took from 45 s to over 90 s. The CPU limit is raised to 500m and the
 # liveness probe waits 120 s before its first check.
 #
+# Its cache holds every Secret and ConfigMap in the cluster, and each Helm
+# upgrade and each build adds some. On the afternoon of 2026-12-12 it sat at
+# 59.7 MiB of its 60 MiB memory limit, was CPU-throttled in 98% of periods by
+# constant garbage collection, and never finished syncing. With the memory
+# limit at 256 MiB the caches synced within seconds. The request stays as
+# the chart sets it.
+#
 # Retention. The availability and latency SLOs are measured over 30 rolling
 # days, so Prometheus has to keep at least 30 days; OpenRiti keeps 10. It is
 # raised to 35 days. On 2026-12-12 Prometheus held about 155,000 series
 # (almost all of them OpenRiti's own Kubernetes metrics) and stored about
 # 236 MB a day, so the size cap goes from 8 GiB to 9 GiB, which holds about
 # 40 days and leaves 1 GiB free on the 10 GiB volume.
+#
+# Pod restarts. OpenRiti runs kube-state-metrics with an allowlist of nine
+# pod metrics, without container restarts. The resources dashboard and the
+# pod-loss drill need them, so two are added: the restart count and the
+# reason the last container stopped (OOMKilled, Error, ...). Helm replaces
+# lists whole, so OpenRiti's nine are repeated here.
 #
 # Apply on top of the values OpenRiti's install set:
 #   helm upgrade observability-metrics-prometheus \
@@ -32,10 +45,25 @@ kube-prometheus-stack:
         memory: 30Mi
       limits:
         cpu: 500m
-        memory: 60Mi
+        memory: 256Mi
     livenessProbe:
       initialDelaySeconds: 120
   prometheus:
     prometheusSpec:
       retention: 35d
       retentionSize: 9GiB
+  kube-state-metrics:
+    metricAllowlist:
+      # OpenRiti's list
+      - kube_pod_completion_time
+      - kube_pod_container_resource_limits
+      - kube_pod_container_resource_requests
+      - kube_pod_info
+      - kube_pod_init_container_resource_limits
+      - kube_pod_init_container_resource_requests
+      - kube_pod_labels
+      - kube_pod_start_time
+      - kube_pod_status_phase
+      # Added for Kalaguna
+      - kube_pod_container_status_restarts_total
+      - kube_pod_container_status_last_terminated_reason
