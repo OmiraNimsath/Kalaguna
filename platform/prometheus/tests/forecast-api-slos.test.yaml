@@ -1,0 +1,137 @@
+# Unit tests for ../rules/forecast-api-slos.yaml, run with `promtool test rules`.
+#
+# promtool reads plain rule files, not PrometheusRule objects, so CI first
+# writes the object's spec to forecast-api-slos.rules.yaml next to this file
+# (ignored by Git):
+#
+#   kubectl create --dry-run=client -o json -f ../rules/forecast-api-slos.yaml |
+#     jq .spec > forecast-api-slos.rules.yaml
+#
+# Every counter below grows at a steady rate, so the expected ratios can be
+# worked out by hand. Values are per 30 s step.
+#
+# rate() divides by an extrapolated time window, so results differ from the
+# exact decimal in the last few binary digits. Each check rounds to six
+# decimal places, which gives exactly the number written below.
+rule_files:
+  - forecast-api-slos.rules.yaml
+
+evaluation_interval: 30s
+
+tests:
+  - name: ratios, burn rates and budget from steady traffic, health checks left out
+    interval: 30s
+    input_series:
+      # Production API traffic: 200 requests a step, 0.5 of them 5xx
+      # (0.25%), 10 of them 4xx (good: the client's mistake).
+      - series: 'forecast_api_requests_total{environment="production", route="weather", status_class="2xx"}'
+        values: '0+189.5x240'
+      - series: 'forecast_api_requests_total{environment="production", route="forecast", status_class="4xx"}'
+        values: '0+10x240'
+      - series: 'forecast_api_requests_total{environment="production", route="weather", status_class="5xx"}'
+        values: '0+0.5x240'
+      # 195 of the 200 answered within 500 ms: 2.5% slow.
+      - series: 'forecast_api_request_duration_seconds_count{environment="production", route="weather"}'
+        values: '0+200x240'
+      - series: 'forecast_api_request_duration_seconds_bucket{environment="production", route="weather", le="0.5"}'
+        values: '0+195x240'
+      # Health checks that all fail and are all slow. If they were counted,
+      # every ratio below would be far higher.
+      - series: 'forecast_api_requests_total{environment="production", route="health_live", status_class="5xx"}'
+        values: '0+40x240'
+      - series: 'forecast_api_request_duration_seconds_count{environment="production", route="health_live"}'
+        values: '0+40x240'
+      - series: 'forecast_api_request_duration_seconds_bucket{environment="production", route="health_live", le="0.5"}'
+        values: '0+0x240'
+      # Staging: clean traffic.
+      - series: 'forecast_api_requests_total{environment="staging", route="weather", status_class="2xx"}'
+        values: '0+10x240'
+      - series: 'forecast_api_requests_total{environment="staging", route="weather", status_class="5xx"}'
+        values: '0+0x240'
+      - series: 'forecast_api_request_duration_seconds_count{environment="staging", route="weather"}'
+        values: '0+10x240'
+      - series: 'forecast_api_request_duration_seconds_bucket{environment="staging", route="weather", le="0.5"}'
+        values: '0+10x240'
+
+    promql_expr_test:
+      # Availability: 0.5 failures in 200 requests.
+      - expr: round(environment:forecast_api_availability_errors:ratio_rate5m, 0.000001)
+        eval_time: 60m
+        exp_samples:
+          - labels: '{environment="production"}'
+            value: 0.0025
+          - labels: '{environment="staging"}'
+            value: 0
+      - expr: round(environment:forecast_api_availability_errors:ratio_rate1h{environment="production"}, 0.000001)
+        eval_time: 90m
+        exp_samples:
+          - labels: '{environment="production"}'
+            value: 0.0025
+      # Burn rate: 0.25% errors against a 0.5% budget.
+      - expr: round(environment:forecast_api_availability:burn_rate5m{environment="production"}, 0.000001)
+        eval_time: 60m
+        exp_samples:
+          - labels: '{environment="production"}'
+            value: 0.5
+      - expr: round(environment:forecast_api_availability:burn_rate6h{environment="production"}, 0.000001)
+        eval_time: 110m
+        exp_samples:
+          - labels: '{environment="production"}'
+            value: 0.5
+
+      # Latency: 5 of 200 requests slower than 500 ms.
+      - expr: round(environment:forecast_api_latency_slow:ratio_rate30m, 0.000001)
+        eval_time: 60m
+        exp_samples:
+          - labels: '{environment="production"}'
+            value: 0.025
+          - labels: '{environment="staging"}'
+            value: 0
+      # Burn rate: 2.5% slow against a 5% budget.
+      - expr: round(environment:forecast_api_latency:burn_rate1h{environment="production"}, 0.000001)
+        eval_time: 90m
+        exp_samples:
+          - labels: '{environment="production"}'
+            value: 0.5
+
+      # 200 API requests per 30 s; the health checks are not counted.
+      - expr: round(environment:forecast_api_requests:rate5m{environment="production"}, 0.000001)
+        eval_time: 60m
+        exp_samples:
+          - labels: '{environment="production"}'
+            value: 6.666667
+
+      # The 30-day window, built from the recorded 5-minute rates.
+      - expr: round(environment:forecast_api_availability_errors:ratio_rate30d, 0.000001)
+        eval_time: 110m
+        exp_samples:
+          - labels: '{environment="production"}'
+            value: 0.0025
+          - labels: '{environment="staging"}'
+            value: 0
+      - expr: round(environment:forecast_api_latency_slow:ratio_rate30d{environment="production"}, 0.000001)
+        eval_time: 110m
+        exp_samples:
+          - labels: '{environment="production"}'
+            value: 0.025
+      # Half of each budget used, half left; staging has used none.
+      - expr: round(environment:forecast_api_availability:error_budget_remaining30d{environment="production"}, 0.000001)
+        eval_time: 110m
+        exp_samples:
+          - labels: '{environment="production"}'
+            value: 0.5
+      - expr: round(environment:forecast_api_latency:error_budget_remaining30d, 0.000001)
+        eval_time: 110m
+        exp_samples:
+          - labels: '{environment="production"}'
+            value: 0.5
+          - labels: '{environment="staging"}'
+            value: 1
+
+      - expr: forecast_api:slo_target:ratio
+        eval_time: 1m
+        exp_samples:
+          - labels: 'forecast_api:slo_target:ratio{slo="availability"}'
+            value: 0.995
+          - labels: 'forecast_api:slo_target:ratio{slo="latency"}'
+            value: 0.95

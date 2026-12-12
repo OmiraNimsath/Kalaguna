@@ -1,0 +1,149 @@
+# Recording rules for forecast-api's two SLOs, per environment.
+#
+#   Availability: 99.5% of requests do not fail with a 5xx.
+#   Latency:      95% of requests are answered in under 500 ms.
+#
+# Both are measured over 30 rolling days, on API requests only: health
+# checks are left out, because probes would add thousands of easy successes
+# and hide real failures. 4xx responses count as good, because they are the
+# client's mistake.
+#
+# Dashboards and burn-rate alerts read these series instead of repeating the
+# queries, so every view of an SLO uses the same definition.
+#
+# Naming follows Prometheus's level:metric:operations convention. A burn
+# rate is the error ratio divided by the error budget: 1 means the budget
+# would last exactly 30 days, 14.4 means it would be gone in about 2 days.
+#
+# OpenRiti's Prometheus loads PrometheusRules from every namespace.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: forecast-api-slos
+  namespace: openchoreo-observability-plane
+  labels:
+    app.kubernetes.io/part-of: kalaguna
+spec:
+  groups:
+    - name: forecast-api-slo-targets
+      rules:
+        - record: forecast_api:slo_target:ratio
+          expr: vector(0.995)
+          labels:
+            slo: availability
+        - record: forecast_api:slo_target:ratio
+          expr: vector(0.95)
+          labels:
+            slo: latency
+
+    # Ratios and burn rates over the windows the burn-rate alerts use.
+    - name: forecast-api-sli-windows
+      interval: 30s
+      rules:
+        # Availability: share of API requests that failed with a 5xx.
+        - record: environment:forecast_api_availability_errors:ratio_rate5m
+          expr: |
+            sum by (environment) (rate(forecast_api_requests_total{route!~"health_.*", status_class="5xx"}[5m]))
+            /
+            sum by (environment) (rate(forecast_api_requests_total{route!~"health_.*"}[5m]))
+        - record: environment:forecast_api_availability_errors:ratio_rate30m
+          expr: |
+            sum by (environment) (rate(forecast_api_requests_total{route!~"health_.*", status_class="5xx"}[30m]))
+            /
+            sum by (environment) (rate(forecast_api_requests_total{route!~"health_.*"}[30m]))
+        - record: environment:forecast_api_availability_errors:ratio_rate1h
+          expr: |
+            sum by (environment) (rate(forecast_api_requests_total{route!~"health_.*", status_class="5xx"}[1h]))
+            /
+            sum by (environment) (rate(forecast_api_requests_total{route!~"health_.*"}[1h]))
+        - record: environment:forecast_api_availability_errors:ratio_rate6h
+          expr: |
+            sum by (environment) (rate(forecast_api_requests_total{route!~"health_.*", status_class="5xx"}[6h]))
+            /
+            sum by (environment) (rate(forecast_api_requests_total{route!~"health_.*"}[6h]))
+
+        # Latency: share of API requests that took longer than 500 ms, from
+        # the histogram's le="0.5" bucket.
+        - record: environment:forecast_api_latency_slow:ratio_rate5m
+          expr: |
+            1 - (
+              sum by (environment) (rate(forecast_api_request_duration_seconds_bucket{route!~"health_.*", le="0.5"}[5m]))
+              /
+              sum by (environment) (rate(forecast_api_request_duration_seconds_count{route!~"health_.*"}[5m]))
+            )
+        - record: environment:forecast_api_latency_slow:ratio_rate30m
+          expr: |
+            1 - (
+              sum by (environment) (rate(forecast_api_request_duration_seconds_bucket{route!~"health_.*", le="0.5"}[30m]))
+              /
+              sum by (environment) (rate(forecast_api_request_duration_seconds_count{route!~"health_.*"}[30m]))
+            )
+        - record: environment:forecast_api_latency_slow:ratio_rate1h
+          expr: |
+            1 - (
+              sum by (environment) (rate(forecast_api_request_duration_seconds_bucket{route!~"health_.*", le="0.5"}[1h]))
+              /
+              sum by (environment) (rate(forecast_api_request_duration_seconds_count{route!~"health_.*"}[1h]))
+            )
+        - record: environment:forecast_api_latency_slow:ratio_rate6h
+          expr: |
+            1 - (
+              sum by (environment) (rate(forecast_api_request_duration_seconds_bucket{route!~"health_.*", le="0.5"}[6h]))
+              /
+              sum by (environment) (rate(forecast_api_request_duration_seconds_count{route!~"health_.*"}[6h]))
+            )
+
+        # Burn rates: error ratio / error budget (0.5% and 5%).
+        - record: environment:forecast_api_availability:burn_rate5m
+          expr: environment:forecast_api_availability_errors:ratio_rate5m / 0.005
+        - record: environment:forecast_api_availability:burn_rate30m
+          expr: environment:forecast_api_availability_errors:ratio_rate30m / 0.005
+        - record: environment:forecast_api_availability:burn_rate1h
+          expr: environment:forecast_api_availability_errors:ratio_rate1h / 0.005
+        - record: environment:forecast_api_availability:burn_rate6h
+          expr: environment:forecast_api_availability_errors:ratio_rate6h / 0.005
+        - record: environment:forecast_api_latency:burn_rate5m
+          expr: environment:forecast_api_latency_slow:ratio_rate5m / 0.05
+        - record: environment:forecast_api_latency:burn_rate30m
+          expr: environment:forecast_api_latency_slow:ratio_rate30m / 0.05
+        - record: environment:forecast_api_latency:burn_rate1h
+          expr: environment:forecast_api_latency_slow:ratio_rate1h / 0.05
+        - record: environment:forecast_api_latency:burn_rate6h
+          expr: environment:forecast_api_latency_slow:ratio_rate6h / 0.05
+
+        # Per-environment 5-minute rates. The 30-day group adds these up
+        # instead of reading 30 days of raw counters on every evaluation.
+        - record: environment:forecast_api_requests:rate5m
+          expr: sum by (environment) (rate(forecast_api_requests_total{route!~"health_.*"}[5m]))
+        - record: environment:forecast_api_requests_errors:rate5m
+          expr: sum by (environment) (rate(forecast_api_requests_total{route!~"health_.*", status_class="5xx"}[5m]))
+        - record: environment:forecast_api_requests_timed:rate5m
+          expr: sum by (environment) (rate(forecast_api_request_duration_seconds_count{route!~"health_.*"}[5m]))
+        - record: environment:forecast_api_requests_slow:rate5m
+          expr: |
+            sum by (environment) (rate(forecast_api_request_duration_seconds_count{route!~"health_.*"}[5m]))
+            -
+            sum by (environment) (rate(forecast_api_request_duration_seconds_bucket{route!~"health_.*", le="0.5"}[5m]))
+
+    # The SLO window itself: 30 rolling days. Summing 5-minute rates weights
+    # each moment by its traffic, the same as dividing total failures by
+    # total requests. Every 5 minutes is often enough for a 30-day view.
+    - name: forecast-api-slo-30d
+      interval: 5m
+      rules:
+        - record: environment:forecast_api_availability_errors:ratio_rate30d
+          expr: |
+            sum_over_time(environment:forecast_api_requests_errors:rate5m[30d])
+            /
+            sum_over_time(environment:forecast_api_requests:rate5m[30d])
+        - record: environment:forecast_api_latency_slow:ratio_rate30d
+          expr: |
+            sum_over_time(environment:forecast_api_requests_slow:rate5m[30d])
+            /
+            sum_over_time(environment:forecast_api_requests_timed:rate5m[30d])
+        # Share of the 30-day error budget not used yet: 1 is untouched,
+        # 0 is used up, below 0 is over budget.
+        - record: environment:forecast_api_availability:error_budget_remaining30d
+          expr: 1 - environment:forecast_api_availability_errors:ratio_rate30d / 0.005
+        - record: environment:forecast_api_latency:error_budget_remaining30d
+          expr: 1 - environment:forecast_api_latency_slow:ratio_rate30d / 0.05
