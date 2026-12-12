@@ -9,12 +9,28 @@ Kalaguna's definitions for OpenRiti v1.3.4, and the changes made to OpenRiti's o
 | `project.yaml` | The `kalaguna` project on OpenRiti's default pipeline (development → staging → production), and one ProjectReleaseBinding per environment |
 | `component.yaml` | `forecast-api` as a service: built from `develop` with the Ballerina buildpack and the build cache, deployed to development after every build, with startup, readiness and liveness probes |
 
+| `environments/development.yaml` | 1 replica, 100m/256Mi requested, 500m/512Mi limit, `imagePullPolicy: Always` |
+| `environments/staging.yaml` | Sized like production, because load tests and drills run there |
+| `environments/production.yaml` | 2 replicas, 200m/320Mi requested, 1 CPU/512Mi limit |
+
 Apply them in that order:
 
 ```bash
 kubectl apply -f project.yaml
 kubectl apply -f component.yaml
+kubectl apply -f environments/development.yaml
 ```
+
+Each build is deployed to development. To move the release running there onwards:
+
+```bash
+scripts/promote.sh staging      # development -> staging
+scripts/promote.sh production   # staging -> production
+```
+
+A promotion deploys the exact release from the previous environment (same image, same config snapshot) with the target environment's settings, and waits until OpenRiti reports it ready. Nothing is rebuilt. The first promotions on 2026-12-12 took about 20 s each. At idle a pod uses about 270Mi, inside the 320Mi request; the sizes get another look after the load tests.
+
+Development pulls its image on every start because image tags are per commit, and a rebuild of the same commit reuses the tag. Without that, the node kept running a broken image after a fixed one had been pushed under the same tag.
 
 The ProjectReleaseBindings matter: they make OpenRiti create the project's namespace in each environment. The portal adds them when a project is created there, but applying a Project from YAML does not, and without them the first deploy failed with `namespaces "dp-default-kalaguna-development-..." not found`.
 
