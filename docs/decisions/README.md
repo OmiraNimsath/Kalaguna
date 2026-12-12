@@ -36,3 +36,4 @@ The decisions made during planning are listed in section 17 of [PROJECT_PLAN.md]
 | [0006](0006-gitflow.md) | GitFlow | 2026-12-11 |
 | [0007](0007-a-trait-opens-the-metrics-port.md) | A trait opens the metrics port to Prometheus | 2026-12-12 |
 | [0008](0008-slis-from-the-service-s-own-metrics.md) | SLIs from the service's own metrics, as recording rules | 2026-12-12 |
+| [0009](0009-grafana-beside-openriti.md) | Grafana in its own namespace, beside OpenRiti | 2026-12-12 |

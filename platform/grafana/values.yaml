@@ -1,0 +1,93 @@
+# Helm values for Grafana, chart grafana-community/grafana 15.0.0
+# (Grafana 13.4.0), release "grafana" in namespace "grafana".
+#
+# The chart moved from grafana/helm-charts, where it is now marked
+# deprecated, to grafana-community/helm-charts. 15.0.0 stops handing
+# Grafana's admin credentials to the dashboard sidecar, which sent them
+# with every request it made.
+#
+# Install (see README.md for the admin Secret and the dashboards):
+#   helm repo add grafana-community https://grafana-community.github.io/helm-charts
+#   helm upgrade --install grafana grafana-community/grafana --version 15.0.0 \
+#     -n grafana --create-namespace -f values.yaml
+
+# The admin password lives in a Kubernetes Secret created at setup time,
+# never in Git.
+admin:
+  existingSecret: grafana-admin
+  userKey: admin-user
+  passwordKey: admin-password
+
+# Keeps users, preferences and, later, alert state across restarts.
+# Dashboards do not need it: they are loaded from Git every time.
+persistence:
+  enabled: true
+  size: 1Gi
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 160Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi
+
+grafana.ini:
+  server:
+    root_url: http://grafana.openchoreo.localhost:11080
+  analytics:
+    reporting_enabled: false
+    check_for_updates: false
+    check_for_plugin_updates: false
+  news:
+    news_feed_enabled: false
+  users:
+    allow_sign_up: false
+  auth.anonymous:
+    enabled: false
+  dashboards:
+    default_home_dashboard_path: /tmp/dashboards/Kalaguna/forecast-api-overview.json
+
+# OpenRiti's Prometheus, reached directly. Its namespace only admits pods
+# from inside it, so networkpolicy-prometheus-from-grafana.yaml lets this
+# Grafana in, on the Prometheus port only.
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        uid: prometheus
+        type: prometheus
+        access: proxy
+        url: http://prometheus-operated.openchoreo-observability-plane.svc:9090
+        isDefault: true
+        editable: false
+        jsonData:
+          # Prometheus scrapes every 30 s; $__rate_interval is based on this.
+          timeInterval: 30s
+          prometheusType: Prometheus
+          prometheusVersion: 3.15.1
+
+# Dashboards come from ConfigMaps labelled grafana_dashboard=1, built from
+# the JSON files in dashboards/. They are read-only in the UI: a change is
+# a pull request.
+sidecar:
+  dashboards:
+    enabled: true
+    label: grafana_dashboard
+    labelValue: "1"
+    folderAnnotation: grafana_folder
+    provider:
+      foldersFromFilesStructure: true
+      allowUiUpdates: false
+
+# Served through OpenRiti's observability-plane gateway, on the same port
+# k3d already maps for it, at http://grafana.openchoreo.localhost:11080.
+route:
+  main:
+    enabled: true
+    hostnames:
+      - grafana.openchoreo.localhost
+    parentRefs:
+      - name: gateway-default
+        namespace: openchoreo-observability-plane
