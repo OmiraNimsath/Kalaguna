@@ -1,7 +1,10 @@
 # OpenRiti v1.3.4 install/k3d/build-cache/workflow-templates/ballerina-buildpack-build.yaml
-# with one change, marked "Kalaguna change" below: the image pack publishes to
-# the cache registry mixes Docker and OCI layer media types, which made
-# `podman save` fail. Everything else is upstream's file as released.
+# with three changes, each marked "Kalaguna change" below:
+#   1. rewrite mixed Docker/OCI layer media types so `podman save` works
+#   2. patch the Ballerina buildpack so cached JDK and Ballerina layers keep
+#      their types, so the JDK reaches the image and both stay cached
+#   3. cap the build's CPU so a build cannot starve the cluster
+# Everything else is upstream's file as released. See README.md.
 apiVersion: argoproj.io/v1alpha1
 kind: ClusterWorkflowTemplate
 metadata:
@@ -165,23 +168,45 @@ spec:
               if [ "$CACHE_LAYERS_MODE" = "rebuild" ]; then CLEAR_CACHE_ARG="--clear-cache"; fi
 
               # Kalaguna change: the Ballerina buildpack (choreo-buildpacks/ballerina
-              # 1.0.0) only marks its JDK layer for the runtime image when it
-              # downloads the JDK. The lifecycle restores that layer from the cache
-              # when an image for this same commit is already in the cache registry,
-              # and the result has no Java ("java: command not found"). Deleting
-              # that image first means the JDK is always installed fresh, while the
-              # Ballerina distribution is still restored from the cache.
-              PREV_REPO_URL="http://${CACHE_REGISTRY}/v2/build-tmp/cnb/${IMAGE_NAME}/manifests"
-              PREV_DIGEST=$(curl -sfI -H "Accept: application/vnd.oci.image.manifest.v1+json" \
-                "${PREV_REPO_URL}/${IMAGE_TAG}-${GIT_REVISION}" 2>/dev/null |
-                tr -d '\r' | awk 'tolower($1) == "docker-content-digest:" { print $2 }')
-              if [ -n "$PREV_DIGEST" ]; then
-                curl -sf -X DELETE "${PREV_REPO_URL}/${PREV_DIGEST}"
-                echo ">> Removed the cached image of this commit so the JDK is installed fresh"
-              fi
+              # 1.0.0, buildpack API 0.8) writes the [types] of its jdk and
+              # ballerina layers only when it downloads them. Since buildpack API
+              # 0.6 the lifecycle restores cached layers with their types cleared,
+              # so on a cache hit the JDK is left out of the image ("java: command
+              # not found") and both layers drop out of the cache, which makes the
+              # next build download them again. A copy of the buildpack taken from
+              # the builder is patched to write the same types on a cache hit.
+              BP_DIR=/cnb/buildpacks/choreo-buildpacks_ballerina/1.0.0
+              PATCHED_BP=/tmp/ballerina-buildpack
+              podman pull -q "$BUILDER" >/dev/null
+              BP_CID=$(podman create "$BUILDER" true)
+              podman cp "$BP_CID:$BP_DIR" "$PATCHED_BP"
+              podman rm "$BP_CID" >/dev/null
+              cat > /tmp/types-jdk.sh <<'PATCHEOF'
+            # Kalaguna patch: declare the layer types again on a cache hit.
+            if [[ -n ${cached_jre_url} && ${jre_url} == ${cached_jre_url} ]] ; then
+              printf '[types]\nlaunch = true\nbuild = true\ncache = true\n[metadata]\nversion = "%s"\nurl = "%s"\n' "${jre_version}" "${jre_url}" > "${jre_layer_dir}.toml"
+            fi
+            PATCHEOF
+              cat > /tmp/types-ballerina.sh <<'PATCHEOF'
+            # Kalaguna patch: declare the layer types again on a cache hit.
+            if [[ -n ${cached_ballerina_url} && ${ballerina_url} == ${cached_ballerina_url} ]] ; then
+              printf '[types]\nlaunch = false\nbuild = true\ncache = true\n[metadata]\nversion = "%s"\nurl = "%s"\n' "${ballerina_version}" "${ballerina_url}" > "${ballerina_layer_dir}.toml"
+            fi
+            PATCHEOF
+              awk -v jdk=/tmp/types-jdk.sh -v bal=/tmp/types-ballerina.sh '
+                index($0, "if [[ ${jre_url} != ${cached_jre_url} ]]") == 1 { while ((getline l < jdk) > 0) print l; n++ }
+                index($0, "if [[ ${ballerina_url} != ${cached_ballerina_url} ]]") == 1 { while ((getline l < bal) > 0) print l; n++ }
+                { print }
+                END { exit (n == 2 ? 0 : 1) }' "$PATCHED_BP/bin/build" > /tmp/build.patched || {
+                echo ">> Error: the Ballerina buildpack has changed and the layer-types patch no longer applies"
+                exit 1
+              }
+              cat /tmp/build.patched > "$PATCHED_BP/bin/build"
+              echo ">> Using the Ballerina buildpack patched to keep its cached layers"
 
               pack build "$PUBLISH_REF" \
                 --builder "$BUILDER" \
+                --buildpack "$PATCHED_BP" \
                 --run-image "$RUN_IMAGE" \
                 --path "$APP_PATH_ABS" \
                 --volume "/generated-artifacts:/app/generated-artifacts:rw" \
@@ -230,6 +255,18 @@ spec:
 
             until podman image exists "$IMAGE" 2>/dev/null; do sleep 1; done
             podman save -o /mnt/vol/app-image.tar "$IMAGE"
+        # Kalaguna change: upstream sets no resources, so a Ballerina compile
+        # used every CPU on the node. On a small k3d node that starved the
+        # Kubernetes API, controllers lost their leader leases, and the whole
+        # control plane restarted. The nested build containers run in this
+        # pod's cgroup, so this limit covers the whole build.
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
+          limits:
+            cpu: "2"
+            memory: 4Gi
         securityContext:
           privileged: true
         volumeMounts:
