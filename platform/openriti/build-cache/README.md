@@ -24,8 +24,7 @@ That rebuild is the one that ran into problem 2 below, so after the fix a build 
 | `ballerina-buildpack-build.yaml` | OpenRiti's cache-enabled Ballerina build template, with two fixes described below |
 | `patch-workflow.jq` | Adds the `cache` parameter to OpenRiti's ClusterWorkflows. Upstream does this with yq; this is the same patch in jq |
 | `mirrors.conf` | Podman registry mirror config that the patched workflows hand to each build |
-
-Zot itself is installed from its Helm chart with OpenRiti's values file, pinned to the v1.3.4 tag.
+| `values-zot.yaml` | OpenRiti's Helm values for Zot, with two fixes for the mirror described below |
 
 ## Two problems found with Ballerina builds
 
@@ -52,7 +51,29 @@ The Ballerina buildpack (`choreo-buildpacks/ballerina` 1.0.0) writes its JDK lay
 
 The fix deletes that same-commit image before building, so the JDK is always installed fresh. The Ballerina distribution, which is only needed at build time, is still restored from the cache.
 
-Both are worth reporting to OpenRiti.
+## Two problems found with the mirror
+
+After a cluster restart a build sat at `Trying to pull ghcr.io/openchoreo/buildpack/ballerina@sha256:...` for over 15 minutes. The builder had gone from the mirror, and Zot could not fetch it again. Both are fixed in `values-zot.yaml`.
+
+### 3. Zot deleted the mirrored builder after two hours
+
+OpenRiti's templates pin the builder and run images by digest, so the copies Zot mirrors have no tag. OpenRiti's retention policy for `mirror/**` keeps tags but says nothing about untagged images. In Zot v2.1.17 an unset `deleteUntagged` means true, and the delay before untagged images go falls back to `gcDelay`, which is 2 hours here. So each garbage collection run, every 6 hours and once at start-up, deleted any builder mirrored more than 2 hours earlier.
+
+The fix sets `"deleteUntagged": false` on the `mirror/**` policy. The pinned digests only change when OpenRiti is upgraded, so this keeps a few hundred MB at most.
+
+### 4. Zot's sync from ghcr.io failed over HTTP/2
+
+Fetching the builder again, Zot's sync failed twice after about 7 minutes:
+
+```
+failed to sync image: stream error: stream ID 13; PROTOCOL_ERROR; received from peer
+```
+
+While Zot syncs, it holds the client's request open, and podman tries the mirror again before falling back to ghcr.io, so a build waited out several of these. The network was not the cause: the same image layer (37 MB) downloaded in 4.2 s over HTTP/2 from a plain pod in the cluster.
+
+The fix sets `GODEBUG=http2client=0` on Zot, which makes Go's HTTP client use HTTP/1.1. The next sync completed, and Zot then served all 12 amd64 blobs of the builder (75 MB) from its own storage in about a second, with nothing downloaded.
+
+All four are worth reporting to OpenRiti.
 
 ## Setup
 
@@ -63,7 +84,7 @@ B=https://raw.githubusercontent.com/openchoreo/openchoreo/v1.3.4/install/k3d/bui
 
 helm repo add project-zot http://zotregistry.dev/helm-charts/
 helm upgrade --install build-cache project-zot/zot --version 0.1.117 \
-  -n openchoreo-workflow-plane -f "$B/values-zot.yaml"
+  -n openchoreo-workflow-plane -f values-zot.yaml
 kubectl -n openchoreo-workflow-plane rollout status statefulset/build-cache
 
 for t in containerfile-build paketo-buildpacks-build gcp-buildpacks-build; do
