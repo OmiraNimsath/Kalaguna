@@ -1,0 +1,52 @@
+# Tells OpenRiti's Prometheus to scrape forecast-api in every environment.
+#
+# One ServiceMonitor in Prometheus's own namespace selects forecast-api's
+# Services in all namespaces by the labels OpenRiti puts on them, so a new
+# environment is picked up without changes here. OpenRiti's data-plane agent
+# is not allowed to create ServiceMonitors, which is why this one is not
+# created per environment by a trait. The NetworkPolicy that lets Prometheus
+# in is: see platform/openriti/traits/prometheus-scrape.yaml.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: forecast-api
+  namespace: openchoreo-observability-plane
+  labels:
+    app.kubernetes.io/part-of: kalaguna
+spec:
+  namespaceSelector:
+    any: true
+  selector:
+    matchLabels:
+      openchoreo.dev/project: kalaguna
+      openchoreo.dev/component: forecast-api
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      relabelings:
+        # Name each target's environment, project and component, so queries
+        # and dashboards can filter on them instead of on namespace names
+        # that contain hashes.
+        - sourceLabels: [__meta_kubernetes_service_label_openchoreo_dev_environment]
+          targetLabel: environment
+        - sourceLabels: [__meta_kubernetes_service_label_openchoreo_dev_project]
+          targetLabel: project
+        - sourceLabels: [__meta_kubernetes_service_label_openchoreo_dev_component]
+          targetLabel: component
+      metricRelabelings:
+        # Ballerina's Prometheus exporter adds `_value` to every counter and
+        # gauge name. Taking it off our own metrics gives them standard
+        # names: forecast_api_requests_total, and the _bucket, _count and
+        # _sum of the latency histogram. Ballerina's built-in metrics keep
+        # their names, so nothing collides with its summaries.
+        - sourceLabels: [__name__]
+          regex: (forecast_api_.+)_value
+          targetLabel: __name__
+          replacement: $1
+        # The exporter also writes the histogram's top bucket as le="_Inf".
+        # PromQL's histogram functions need le="+Inf".
+        - sourceLabels: [le]
+          regex: _Inf
+          targetLabel: le
+          replacement: +Inf
