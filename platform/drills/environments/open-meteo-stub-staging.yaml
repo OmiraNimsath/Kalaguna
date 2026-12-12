@@ -1,0 +1,21 @@
+# The Open-Meteo stub in staging. scripts/promote.sh sets releaseName.
+# nginx serving a 30 KB config needs very little.
+apiVersion: openchoreo.dev/v1alpha1
+kind: ReleaseBinding
+metadata:
+  name: open-meteo-stub-staging
+  namespace: default
+spec:
+  owner:
+    projectName: kalaguna
+    componentName: open-meteo-stub
+  environment: staging
+  componentTypeEnvironmentConfigs:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 20m
+        memory: 32Mi
+      limits:
+        cpu: 500m
+        memory: 64Mi

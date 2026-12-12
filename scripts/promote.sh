@@ -1,30 +1,43 @@
 #!/usr/bin/env bash
-# Promotes forecast-api to the next environment in OpenRiti's pipeline.
+# Promotes a component to the next environment in OpenRiti's pipeline.
 #
-#   scripts/promote.sh staging       # development -> staging
-#   scripts/promote.sh production    # staging -> production
+#   scripts/promote.sh staging                    # forecast-api: development -> staging
+#   scripts/promote.sh production                 # forecast-api: staging -> production
+#   scripts/promote.sh staging toxiproxy          # another component
 #
 # A promotion deploys the exact release (image and config snapshot) that is
 # running in the previous environment, with the target environment's own
-# settings from platform/openriti/environments/. Nothing is rebuilt.
+# settings. Nothing is rebuilt. The settings come from
+# platform/openriti/environments/<environment>.yaml for forecast-api, and
+# from platform/drills/environments/<component>-<environment>.yaml for the
+# drill tools.
 #
 # Needs kubectl (pointed at the OpenRiti cluster) and jq.
 set -euo pipefail
 
-COMPONENT=forecast-api
 NAMESPACE=default
-ENV_DIR="$(cd "$(dirname "$0")/.." && pwd)/platform/openriti/environments"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TIMEOUT_SECONDS=300
 
 target="${1:-}"
+COMPONENT="${2:-forecast-api}"
 case "$target" in
   staging)    source_env=development ;;
   production) source_env=staging ;;
   *)
-    echo "usage: $0 staging|production" >&2
+    echo "usage: $0 staging|production [component]" >&2
     exit 2
     ;;
 esac
+if [ "$COMPONENT" = forecast-api ]; then
+  BINDING_FILE="$ROOT/platform/openriti/environments/${target}.yaml"
+else
+  BINDING_FILE="$ROOT/platform/drills/environments/${COMPONENT}-${target}.yaml"
+fi
+if [ ! -f "$BINDING_FILE" ]; then
+  echo "No settings for ${COMPONENT} in ${target}: ${BINDING_FILE} is missing." >&2
+  exit 2
+fi
 
 binding_json() {
   kubectl get releasebinding "${COMPONENT}-$1" -n "$NAMESPACE" -o json 2>/dev/null
@@ -54,7 +67,7 @@ if [ "$(ready_status <<<"$source_binding")" != "True" ]; then
 fi
 
 echo "Promoting ${release}: ${source_env} -> ${target}"
-kubectl create --dry-run=client -o json -f "${ENV_DIR}/${target}.yaml" |
+kubectl create --dry-run=client -o json -f "$BINDING_FILE" |
   jq --arg release "$release" '.spec.releaseName = $release' |
   kubectl apply -f -
 
