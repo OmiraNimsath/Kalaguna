@@ -1,0 +1,61 @@
+# Sends Kalaguna's alerts to Discord through OpenRiti's Alertmanager.
+#
+# OpenRiti's Alertmanager picks up AlertmanagerConfigs from every namespace
+# and adds this route under its own. By default the Prometheus operator only
+# lets a namespaced AlertmanagerConfig match alerts whose namespace label is
+# its own namespace, which is why every Kalaguna alert carries
+# namespace="openchoreo-observability-plane".
+#
+# The Discord webhook URL is a secret: it lives only in the Kubernetes Secret
+# kalaguna-discord-webhook (key "url"), created at setup time. See
+# docs/runbook.md for the command, and scripts/test-alert.sh to send a test.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: kalaguna-discord
+  namespace: openchoreo-observability-plane
+  labels:
+    app.kubernetes.io/part-of: kalaguna
+spec:
+  route:
+    receiver: discord
+    matchers:
+      - name: project
+        value: kalaguna
+        matchType: "="
+    groupBy: [alertname, environment]
+    # Wait briefly so alerts that start together arrive as one message,
+    # then remind every 4 hours while one is still firing.
+    groupWait: 30s
+    groupInterval: 5m
+    repeatInterval: 4h
+  # A page and a ticket for the same SLO in the same environment say the
+  # same thing; while the page fires, the ticket is held back.
+  inhibitRules:
+    - sourceMatch:
+        - name: severity
+          value: critical
+          matchType: "="
+      targetMatch:
+        - name: severity
+          value: warning
+          matchType: "="
+      equal: [slo, environment]
+  receivers:
+    - name: discord
+      discordConfigs:
+        - apiURL:
+            name: kalaguna-discord-webhook
+            key: url
+          sendResolved: true
+          username: Kalaguna alerts
+          title: >-
+            {{ if eq .Status "firing" }}Firing{{ else }}Resolved{{ end }}:
+            {{ .CommonLabels.alertname }} in {{ .CommonLabels.environment }}
+          message: |-
+            {{ range .Alerts.Firing }}**{{ if eq .Labels.severity "critical" }}Page{{ else }}Ticket{{ end }}:** {{ .Annotations.summary }}
+            {{ .Annotations.description }}
+            Runbook: {{ .Annotations.runbook_url }}
+            Dashboard: {{ .Annotations.dashboard }}
+            {{ end }}{{ range .Alerts.Resolved }}**Resolved:** {{ .Annotations.summary }}
+            {{ end }}
