@@ -184,7 +184,7 @@ step "Adding the ServiceMonitor, SLO rules, alerts and the Discord route"
 kubectl apply -f "$P/prometheus/servicemonitor-forecast-api.yaml" >/dev/null
 kubectl apply -f "$P/prometheus/rules/" >/dev/null
 kubectl apply -f "$P/prometheus/alertmanagerconfig-discord.yaml" >/dev/null
-discord=set
+discord="set"
 if ! kubectl get secret kalaguna-discord-webhook -n "$OBS" >/dev/null 2>&1; then
   url=""
   if [ -t 0 ]; then
