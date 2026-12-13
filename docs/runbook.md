@@ -54,7 +54,7 @@ Follow the same steps as for the fast burn. Slow burns are often a partial probl
 
 More than 72% of requests take longer than 500 ms, over the last hour and the last 5 minutes.
 
-1. **Is the upstream slow?** On the upstream dashboard, *Upstream response time* and *Retries per second*. A slow Open-Meteo makes requests wait for timeouts and retries until the circuit breaker opens; then requests are answered from cache and become fast again. In staging, check for a latency toxic on Toxiproxy.
+1. **Is the upstream slow?** On the upstream dashboard, *Upstream response time* and *Retries per second*. A slow Open-Meteo makes the first requests wait for one 2-second timeout (timeouts are not retried). From the first failure on, requests with cached data are answered from it at once, and the upstream is tried in the background. In staging, check for a latency toxic on Toxiproxy.
 2. **Is the cache working?** A low *Cache hit ratio* means most requests wait for Open-Meteo.
 3. **Are the pods short of CPU?** On the resources dashboard, *CPU throttling per pod* near 100% and CPU at its limit mean the pods are saturated. Scaling out is a change to `platform/openriti/environments/<environment>.yaml`, applied with `kubectl apply -f`.
 

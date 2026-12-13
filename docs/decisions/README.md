@@ -39,3 +39,4 @@ The decisions made during planning are listed in section 17 of [PROJECT_PLAN.md]
 | [0009](0009-grafana-beside-openriti.md) | Grafana in its own namespace, beside OpenRiti | 2026-12-12 |
 | [0010](0010-burn-rate-alerts-through-openriti-s-alertmanager.md) | Burn-rate alerts as Prometheus rules, sent to Discord by OpenRiti's Alertmanager | 2026-12-13 |
 | [0011](0011-drill-tools-as-openriti-components.md) | The stub and Toxiproxy run as OpenRiti components | 2026-12-13 |
+| [0012](0012-serve-stale-data-while-the-upstream-is-failing.md) | Serve stale data at once while the upstream is failing, and never retry a timeout | 2026-12-14 |
