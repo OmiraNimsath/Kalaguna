@@ -162,12 +162,16 @@ final LabelledCounter staleResponses = new ("forecast_api_stale_responses_total"
 final observe:Gauge breakerState = new ("forecast_api_circuit_breaker_state",
     "Upstream circuit breaker: 0 closed, 1 half-open, 2 open", (), NO_STATISTICS);
 
+final observe:Counter upstreamRetries = new ("forecast_api_upstream_retries_total",
+    "Extra attempts at an upstream call, after a 5xx response or a failed connection");
+
 final LatencyHistogram requestLatency = new (ROUTES);
 
 final RequestCounter requestCounts = new (ROUTES);
 
 function init() {
     registerOrWarn(breakerState.register(), "forecast_api_circuit_breaker_state");
+    registerOrWarn(upstreamRetries.register(), "forecast_api_upstream_retries_total");
 }
 
 isolated function recordCacheResult(string result) {
@@ -180,6 +184,10 @@ isolated function recordUpstreamOutcome(string outcome) {
 
 isolated function recordStaleResponse() {
     staleResponses.increment("upstream_failed");
+}
+
+isolated function recordUpstreamRetry() {
+    upstreamRetries.increment();
 }
 
 isolated function recordBreakerState(float value) {

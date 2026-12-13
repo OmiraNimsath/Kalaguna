@@ -122,8 +122,9 @@ Each district uses the coordinates of its main town, stored in one data file in 
 ### Resilience
 
 - Upstream timeout: 2 seconds.
-- Retries: up to 2, with backoff, only on timeouts and 5xx responses.
-- Circuit breaker: opens when most recent upstream calls fail, so the API stops waiting on a dead dependency and answers from the cache straight away. It tries again after a reset time. The exact values are tuned during week 2.
+- Retries: up to 2, with backoff, only on 5xx responses and connections that could not be made. A timeout is never retried. (Changed after the slow upstream drill; the original plan also retried timeouts. See decision [0012](docs/decisions/0012-serve-stale-data-while-the-upstream-is-failing.md).)
+- While the last upstream call has failed, a lookup with stale data gets it at once, and the upstream is tried in the background, one refresh per district at a time.
+- Circuit breaker: opens when more than half of the upstream calls in the last 30 s failed (with at least 3 calls), so the API stops waiting on a dead dependency and answers from the cache straight away. It tries again after 30 s.
 
 ### Errors
 

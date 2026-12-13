@@ -10,7 +10,8 @@ configurable string upstreamBaseUrl = "https://api.open-meteo.com";
 # How long to wait for one upstream call before giving up, in seconds.
 configurable decimal upstreamTimeoutSeconds = 2;
 
-# Extra attempts after a failed upstream call (timeouts and 5xx only).
+# Extra attempts after a failed upstream call. Only 5xx responses and
+# connections that could not be made are retried, never timeouts.
 configurable int upstreamRetryCount = 2;
 
 # Wait before the first retry, in seconds. Each later retry waits longer.

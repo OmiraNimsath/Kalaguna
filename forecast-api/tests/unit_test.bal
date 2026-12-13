@@ -109,6 +109,14 @@ function testUpstreamErrorClassification() {
 }
 
 @test:Config {}
+function testOnlyRetryableFailuresAreRetried() {
+    test:assertTrue(isRetryable(error http:ClientConnectorError("connection refused")));
+    test:assertFalse(isRetryable(error http:IdleTimeoutError("timed out")), "a timeout is not retried");
+    test:assertFalse(isRetryable(error http:UpstreamServiceUnavailableError("breaker open")));
+    test:assertFalse(isRetryable(error("could not parse the response")));
+}
+
+@test:Config {}
 function testDailyForecastHandlesShortArrays() {
     OpenMeteoDaily daily = {
         time: ["2026-12-11", "2026-12-12"],
