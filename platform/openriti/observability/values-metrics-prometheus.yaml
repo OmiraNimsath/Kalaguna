@@ -32,6 +32,16 @@
 # reason the last container stopped (OOMKilled, Error, ...). Helm replaces
 # lists whole, so OpenRiti's nine are repeated here.
 #
+# k3s's own internals. k3s runs the API server, scheduler and datastore in
+# the same process as the kubelet, so the kubelet's /metrics endpoint also
+# serves their histograms: 57,800 of its 62,200 series on 2026-12-13
+# (apiserver_*, etcd_*, workqueue_*, scheduler_*, rest_client_*). Nothing in
+# OpenRiti's portal, its alerts or Kalaguna reads them. The laptop was short
+# of memory (Windows was paging out WSL's memory, which stalled the whole
+# cluster), so they are dropped at scrape time. The kubelet's own metrics and
+# the per-container CPU and memory from cAdvisor are kept. The chart's own
+# drop rule is repeated, because Helm replaces lists whole.
+#
 # Apply on top of the values OpenRiti's install set:
 #   helm upgrade observability-metrics-prometheus \
 #     oci://ghcr.io/openchoreo/helm-charts/observability-metrics-prometheus \
@@ -67,3 +77,14 @@ kube-prometheus-stack:
       # Added for Kalaguna
       - kube_pod_container_status_restarts_total
       - kube_pod_container_status_last_terminated_reason
+  kubelet:
+    serviceMonitor:
+      metricRelabelings:
+        # The chart's own rule
+        - action: drop
+          sourceLabels: [__name__, le]
+          regex: '(csi_operations|storage_operation_duration)_seconds_bucket;(0.25|2.5|15|25|120|600)(\.0)?'
+        # Added for Kalaguna: k3s's API server, datastore and scheduler metrics
+        - action: drop
+          sourceLabels: [__name__]
+          regex: '(apiserver|etcd|workqueue|scheduler|rest_client)_.*'

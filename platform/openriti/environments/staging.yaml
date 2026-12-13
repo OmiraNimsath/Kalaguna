@@ -1,5 +1,12 @@
 # forecast-api in staging. Sized like production, because load tests and
 # failure drills run here. scripts/promote.sh sets releaseName.
+#
+# Staging never calls the real Open-Meteo. Its Config.toml points the
+# service at Toxiproxy, which forwards to the recorded-response stub (both in
+# platform/drills/), so load tests send no traffic to Open-Meteo and drills
+# can make the upstream slow or cut it off. The cache times are shortened so
+# a drill shows stale data within a minute and 503s within five, instead of
+# 15 minutes and 6 hours.
 apiVersion: openchoreo.dev/v1alpha1
 kind: ReleaseBinding
 metadata:
@@ -19,3 +26,23 @@ spec:
       limits:
         cpu: "1"
         memory: 512Mi
+  workloadOverrides:
+    container:
+      files:
+        # Replaces the Config.toml from forecast-api/workload.yaml. The
+        # metrics settings are repeated because the whole file is replaced.
+        - key: Config.toml
+          mountPath: /etc/forecast-api
+          value: |
+            [ballerina.observe]
+            metricsEnabled = true
+            metricsReporter = "prometheus"
+
+            [ballerinax.prometheus]
+            host = "0.0.0.0"
+            port = 9797
+
+            [omiranimsath.forecast_api]
+            upstreamBaseUrl = "http://toxiproxy:8666"
+            freshSeconds = 60
+            staleLimitSeconds = 300

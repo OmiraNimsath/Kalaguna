@@ -10,6 +10,16 @@ rule_files:
 
 evaluation_interval: 30s
 
+# Recording rules first, then the alerts that read them, as Prometheus
+# would settle on. Without a fixed order, promtool may evaluate the alerts
+# first at a step and read the burn rates from the step before, which
+# changed one expected value from 17.1 to 17.3 between runs.
+group_eval_order:
+  - forecast-api-slo-targets
+  - forecast-api-sli-windows
+  - forecast-api-slo-30d
+  - forecast-api-slo-alerts
+
 tests:
   - name: an hour of 10% errors pages and tickets; the page clears soon after recovery
     interval: 30s

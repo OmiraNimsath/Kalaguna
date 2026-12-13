@@ -1,0 +1,22 @@
+# Toxiproxy in staging. scripts/promote.sh sets releaseName.
+# One replica: toxics are held in memory by the process, so a second
+# replica would have its own, and drills would only reach half the traffic.
+apiVersion: openchoreo.dev/v1alpha1
+kind: ReleaseBinding
+metadata:
+  name: toxiproxy-staging
+  namespace: default
+spec:
+  owner:
+    projectName: kalaguna
+    componentName: toxiproxy
+  environment: staging
+  componentTypeEnvironmentConfigs:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 20m
+        memory: 32Mi
+      limits:
+        cpu: 500m
+        memory: 64Mi
