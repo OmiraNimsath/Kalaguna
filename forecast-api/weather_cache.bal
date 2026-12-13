@@ -31,6 +31,14 @@ final cache:Cache forecastCache = new ({
     cleanupInterval: 600
 });
 
+// True when the most recent upstream call failed. While it is, lookups that
+// have older cached data get it at once and the upstream is tried in the
+// background, so no request waits on an upstream that is known to be failing.
+isolated boolean lastUpstreamCallFailed = false;
+
+// Districts with a background refresh running, so each has at most one.
+isolated map<boolean> refreshing = {};
+
 # Returns weather for a district: from the cache while fresh, otherwise
 # from the upstream, and from older cached data if the upstream fails.
 #
@@ -46,36 +54,106 @@ isolated function getForecast(District district) returns ForecastResult|NoDataEr
             recordCacheResult("hit");
             return {data: cached.data, fetchedAt: cached.fetchedAt, ageSeconds: age, stale: false};
         }
+        // The upstream is failing: answer with the older data now, and try
+        // the upstream in the background instead of making this request wait.
+        if upstreamIsFailing() && isServableWhenStale(age) {
+            recordCacheResult("miss");
+            refreshInBackground(district.slug);
+            recordStaleResponse();
+            return {data: cached.data, fetchedAt: cached.fetchedAt, ageSeconds: age, stale: true};
+        }
     }
     recordCacheResult("miss");
 
-    OpenMeteoResponse|error fetched = fetchFromUpstream(district);
-    recordBreakerState(breakerStateValue());
-
-    if fetched is OpenMeteoResponse {
-        recordUpstreamOutcome("success");
-        CachedForecast & readonly entry = {data: fetched.cloneReadOnly(), fetchedAt: now};
-        error? stored = forecastCache.put(district.slug, entry);
-        if stored is error {
-            log:printWarn("Could not store weather in the cache", district = district.slug, 'error = stored);
-        }
-        return {data: entry.data, fetchedAt: now, ageSeconds: 0, stale: false};
+    (CachedForecast & readonly)|error fetched = fetchAndStore(district);
+    if fetched is CachedForecast {
+        return {data: fetched.data, fetchedAt: fetched.fetchedAt, ageSeconds: 0, stale: false};
     }
 
-    string outcome = classifyUpstreamError(fetched);
-    recordUpstreamOutcome(outcome);
-    // The message is enough to diagnose; the full error adds a stack trace
-    // to every line, which only buries the signal in the logs.
-    log:printWarn("Upstream call failed", district = district.slug, outcome = outcome, reason = fetched.message());
-
     if cached is CachedForecast {
-        int age = ageInSeconds(cached.fetchedAt, now);
+        int age = ageInSeconds(cached.fetchedAt, time:utcNow());
         if isServableWhenStale(age) {
             recordStaleResponse();
             return {data: cached.data, fetchedAt: cached.fetchedAt, ageSeconds: age, stale: true};
         }
     }
     return error NoDataError(string `no weather data available for ${district.slug}`);
+}
+
+# Calls the upstream for one district and, if it answers, stores the result
+# in the cache. Records the outcome in metrics and in the upstream's health.
+#
+# + district - the district to fetch
+# + return - the new cache entry, or the upstream error
+isolated function fetchAndStore(District district) returns (CachedForecast & readonly)|error {
+    OpenMeteoResponse|error fetched = fetchFromUpstream(district);
+    recordBreakerState(breakerStateValue());
+
+    if fetched is OpenMeteoResponse {
+        recordUpstreamOutcome("success");
+        setUpstreamFailing(false);
+        CachedForecast & readonly entry = {data: fetched.cloneReadOnly(), fetchedAt: time:utcNow()};
+        error? stored = forecastCache.put(district.slug, entry);
+        if stored is error {
+            log:printWarn("Could not store weather in the cache", district = district.slug, 'error = stored);
+        }
+        return entry;
+    }
+
+    string outcome = classifyUpstreamError(fetched);
+    recordUpstreamOutcome(outcome);
+    setUpstreamFailing(true);
+    // The message is enough to diagnose; the full error adds a stack trace
+    // to every line, which only buries the signal in the logs.
+    log:printWarn("Upstream call failed", district = district.slug, outcome = outcome, reason = fetched.message());
+    return fetched;
+}
+
+# Starts refreshing one district's data in the background, unless a refresh
+# for it is already running.
+#
+# + slug - the district's slug
+isolated function refreshInBackground(string slug) {
+    lock {
+        if refreshing.hasKey(slug) {
+            return;
+        }
+        refreshing[slug] = true;
+    }
+    _ = start refreshDistrict(slug);
+}
+
+isolated function refreshDistrict(string slug) {
+    District? district = findDistrict(slug);
+    if district is District {
+        // A failure is already logged and counted by fetchAndStore. The next
+        // lookup serves the older data again and starts another refresh.
+        (CachedForecast & readonly)|error refreshed = fetchAndStore(district);
+        if refreshed is error {
+            log:printDebug("Background refresh failed", district = slug);
+        }
+    }
+    lock {
+        _ = refreshing.removeIfHasKey(slug);
+    }
+}
+
+isolated function upstreamIsFailing() returns boolean {
+    lock {
+        return lastUpstreamCallFailed;
+    }
+}
+
+isolated function setUpstreamFailing(boolean failing) {
+    lock {
+        lastUpstreamCallFailed = failing;
+    }
+}
+
+# Forgets that the upstream failed. Used by tests so each test starts from a
+# known state.
+isolated function resetUpstreamHealth() {
+    setUpstreamFailing(false);
 }
 
 isolated function lookup(string slug) returns CachedForecast? {

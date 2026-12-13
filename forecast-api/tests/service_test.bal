@@ -12,6 +12,17 @@ final http:Client api = check new ("http://localhost:9190");
 function resetState() {
     setMockMode(MODE_OK);
     clearCache();
+    resetUpstreamHealth();
+}
+
+# Asks for current weather and measures how long the answer took.
+#
+# + district - district slug
+# + return - the response body and the time taken in seconds, or an error
+function timedWeather(string district) returns [WeatherResponse, decimal]|error {
+    time:Utc started = time:utcNow();
+    WeatherResponse body = check api->get("/weather/" + district);
+    return [body, time:utcDiffSeconds(time:utcNow(), started)];
 }
 
 @test:Config {}
@@ -116,8 +127,46 @@ function testStaleDataIsServedWhenUpstreamFails() returns error? {
 }
 
 @test:Config {}
+function testStaleDataIsServedAtOnceWhileUpstreamIsFailing() returns error? {
+    WeatherResponse fresh = check api->get("/weather/kalutara");
+    test:assertFalse(fresh.stale);
+
+    setMockMode(MODE_SLOW);
+    runtime:sleep(2.5); // past freshSeconds (2), within staleLimitSeconds (5)
+
+    // The first lookup is how the service learns the upstream is failing:
+    // it waits for one timeout (0.5 s, not retried), then gets the older data.
+    [WeatherResponse, decimal] [first, firstTook] = check timedWeather("kalutara");
+    test:assertTrue(first.stale);
+    test:assertTrue(firstTook > 0.4d && firstTook < 1.0d, string `first lookup took ${firstTook} s`);
+
+    // Later lookups get the older data at once, and however many come in,
+    // only one background refresh runs for the district.
+    int callsBefore = mockCallCount();
+    foreach int i in 1 ... 5 {
+        [WeatherResponse, decimal] [later, took] = check timedWeather("kalutara");
+        test:assertTrue(later.stale, string `lookup ${i}`);
+        test:assertTrue(took < 0.3d, string `lookup ${i} took ${took} s while the upstream was failing`);
+    }
+    runtime:sleep(0.1);
+    test:assertEquals(mockCallCount() - callsBefore, 1, "one background refresh at a time");
+
+    // When the upstream recovers, the next background refresh brings fresh
+    // data back without any request having to wait for it.
+    setMockMode(MODE_OK);
+    runtime:sleep(0.7); // the slow refresh times out
+    WeatherResponse stillStale = check api->get("/weather/kalutara");
+    test:assertTrue(stillStale.stale, "the older data is served while the refresh runs");
+    runtime:sleep(0.3);
+    WeatherResponse recovered = check api->get("/weather/kalutara");
+    test:assertFalse(recovered.stale);
+    test:assertNotEquals(recovered.fetchedAt, fresh.fetchedAt);
+}
+
+@test:Config {}
 function testUpstreamTimeoutGivesServiceUnavailable() returns error? {
     setMockMode(MODE_SLOW);
+    int callsBefore = mockCallCount();
     time:Utc started = time:utcNow();
     http:Response response = check api->get("/weather/jaffna");
     decimal took = time:utcDiffSeconds(time:utcNow(), started);
@@ -125,8 +174,9 @@ function testUpstreamTimeoutGivesServiceUnavailable() returns error? {
     test:assertEquals(response.statusCode, 503);
     ErrorBody body = check (check response.getJsonPayload()).cloneWithType();
     test:assertEquals(body.'error, "unavailable");
-    // Two attempts of 0.5 s each plus a short retry wait, not the mock's full delay.
-    test:assertTrue(took < 2.5d, string `timed-out request took ${took} s`);
+    // One attempt of 0.5 s: a timeout is not retried.
+    test:assertEquals(mockCallCount() - callsBefore, 1, "a timeout is not retried");
+    test:assertTrue(took < 1.0d, string `timed-out request took ${took} s`);
 }
 
 @test:Config {}

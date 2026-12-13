@@ -526,7 +526,7 @@
     {
       "type": "timeseries",
       "title": "Retries per second",
-      "description": "Extra attempts made by the retry client: attempts that reached the circuit breaker, minus calls made. From Ballerina's built-in client metrics.",
+      "description": "Extra attempts at an upstream call, made after a 5xx response or a failed connection. Timeouts are never retried (decision 0012).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -543,7 +543,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "clamp_min(sum(rate(requests_total_value{src_client_remote=\"true\", src_object_name=\"ballerina/http/CircuitBreakerClient\", environment=\"$environment\"}[$__rate_interval])) - sum(rate(requests_total_value{src_client_remote=\"true\", src_object_name=\"ballerina/http/RetryClient\", environment=\"$environment\"}[$__rate_interval])), 0)",
+          "expr": "sum(rate(forecast_api_upstream_retries_total{environment=\"$environment\"}[$__rate_interval]))",
           "legendFormat": "retries",
           "refId": "A"
         }
