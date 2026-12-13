@@ -87,7 +87,7 @@ All four are worth reporting to OpenRiti.
 
 ## Setup
 
-Until `scripts/setup.sh` does this, the steps are:
+`scripts/setup.sh` does all of this. By hand, the steps are:
 
 ```bash
 B=https://raw.githubusercontent.com/openchoreo/openchoreo/v1.3.4/install/k3d/build-cache
