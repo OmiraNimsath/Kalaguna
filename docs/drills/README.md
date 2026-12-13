@@ -16,6 +16,26 @@ The expectation is written first, so the result cannot be bent to fit it afterwa
 
 All drills run in staging. The plan behind them is section 8 of [PROJECT_PLAN.md](../../PROJECT_PLAN.md).
 
+## Results, 2026-12-13
+
+All four drills were run on 2026-12-13 against release `forecast-api-5456f95d57`. No container restarted anywhere in the cluster during any of them.
+
+| Drill | Requests | Failed | What happened |
+|---|---|---|---|
+| Slow upstream | 2,701 | 1 | Stale cache answered every request during the 3-minute delay. 9.5% of requests in the delay waited about 7.4 s. One 503 came just after the delay ended. No alert |
+| Upstream outage | 7,501 | 1,037 | No user saw an error for the first 3 minutes. Then the cache ran out and about 85% of requests failed. Ticket alert after about 5 m 50 s, page after about 7 m 30 s |
+| Recovery | (same run) | | 503s stopped 23 s after the connection came back. The page resolved after about 5 minutes and the ticket after about 30 |
+| Pod loss | 2,401 | 0 | The replacement pod was ready 11 s after the delete. No request failed |
+
+What the drills found, in order of importance:
+
+1. **The circuit breaker lets a burst of calls through at each reset, not one** ([slow upstream, finding 1](slow-upstream.md#finding-1-each-breaker-reset-lets-a-burst-of-calls-through-not-one)). While one trial call waits, about every other new lookup becomes another trial. Each one waits the full 7.4 s against a slow upstream. Proposed fixes:
+   - serve stale data at once with one background refresh
+   - stop retrying timeouts
+2. **SLO alerts stay quiet while the cache covers an upstream outage** ([outage, findings](upstream-outage.md#findings)). That is correct for paging. With production's 6-hour stale limit, though, an outage could go unalerted for hours. An upstream warning alert is worth considering.
+3. **The breaker's 30-second reset also delays recovery** ([slow upstream, finding 2](slow-upstream.md#finding-2-a-503-after-the-upstream-had-recovered)). Requests can still fail for up to 30 s after the upstream is back, if their cached data runs out in that time.
+4. **Low traffic changes alert order.** Staging only gets traffic during tests, so the ticket alert came before the page. Production, with steady traffic, would page first.
+
 ## How a drill runs
 
 ```bash
