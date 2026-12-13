@@ -88,7 +88,7 @@ The same type also gives each container a CPU limit of 100m and 256 MiB of memor
 
 **Yes.** OpenRiti's docs say nothing about Windows or WSL. The extra steps were:
 
-- raise WSL's memory limit to 10 GB (the default here was 7.4 GiB, below the 8 GB the docs ask for)
+- raise WSL's memory limit to 10 GB (the default here was 7.4 GiB, below the 8 GB the docs ask for). *Added on 2026-12-13:* on this 15.4 GB laptop, 10 GB left Windows too little, so it paged out WSL's memory and stalled the whole cluster; 9 GB with 14 processors has been stable. See "Cluster under stress" in [docs/runbook.md](runbook.md).
 - raise the inotify instance limit from 128 to 512, as many pods watch files
 - keep a WSL session open (problem 1)
 - restart only with `k3d cluster stop` then `k3d cluster start` (problem 2)

@@ -109,6 +109,15 @@ Staging's forecast-api calls a stub of Open-Meteo through Toxiproxy, so the fail
 
 On a laptop, the whole k3d cluster sometimes slows down. Many pods then restart at once, which makes every environment's alerts fire together. Signs: `uptime` shows a load far above the CPU count, `kubectl` is slow to answer, and pods across OpenRiti's namespaces are restarting.
 
+The usual cause is that Windows has run out of memory and is paging out WSL's memory, which stalls the whole VM: k3s's datastore queries took up to 21 s, liveness probes failed everywhere, and pods restarted together. Check from PowerShell:
+
+```powershell
+(Get-Counter '\Memory\Pages/sec').CounterSamples.CookedValue   # thousands means trouble
+Get-Process vmmemWSL | Select-Object WorkingSet64, PrivateMemorySize64
+```
+
+A private size far above the working set means much of WSL is paged out. Closing large apps on Windows helps at once; the lasting fix was a lower `memory=` in `%UserProfile%\.wslconfig` (9 GB on a 15.4 GB laptop), so Windows always keeps enough for itself.
+
 - Wait for it to calm down before changing anything; deleting objects or starting a build adds load.
 - Pods left in `CrashLoopBackOff` afterwards can be restarted with `kubectl delete pod`.
 - If WSL stopped and came back, restart the cluster with `k3d cluster stop openchoreo` and `k3d cluster start openchoreo` (see [docs/day-1-test-run.md](day-1-test-run.md)).
