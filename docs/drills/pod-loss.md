@@ -37,4 +37,21 @@ scripts/drill.sh pod-loss
 
 ## After the drill
 
-*To be filled in from the drill's results file.*
+Run on 2026-12-13 from 19:04:38 to 19:12:39 UTC, against release `forecast-api-5456f95d57`. Full timeline: [results/2026-12-13T1904Z-pod-loss.md](results/2026-12-13T1904Z-pod-loss.md). No container restarted anywhere in the cluster during the drill.
+
+**No request failed.** Clients sent 2,401 requests, with a p95 of 19 ms. Only one took longer than 500 ms.
+
+| Expected | What happened |
+|---|---|
+| A replacement pod at once, ready in about 20 to 40 s | Faster. The pod was deleted at 19:07:39 and gone 3 s later. The replacement was ready at 19:07:50, 11 s after the delete |
+| The other pod takes all the traffic meanwhile | Yes, with no change in response times |
+| 0 to 5 requests may fail at the gateway | None did |
+| The new pod's empty cache adds milliseconds | Its first requests, at 19:07:49, took 107 to 815 ms. The JVM had just started and every lookup was a cache miss. One of them was over 500 ms. From 19:07:56 on, response times were back to normal |
+| The old target disappears and the new one appears within about a minute; `ForecastApiDown` stays quiet | Two staging targets were up at every 30-second step. The gap between the old pod going and the new one being ready (8 s) was shorter than Prometheus' scrape interval. No alert fired |
+| Watch for gateway errors 20 to 60 s after the delete, from network policies | None. The new pod served its first requests successfully the moment it was ready |
+
+### What this shows
+
+- Two replicas are enough for one pod to be lost without any client seeing an error, at this traffic.
+- The deleted pod shut down in 3 seconds and the gateway stopped sending it requests in time.
+- The only visible cost was a handful of slower first requests on the new pod. A readiness check that also warms the JVM, or waiting a few seconds after the pod starts, would remove even that. At under one request in 2,000 slower than 500 ms, it is not worth the complexity now.
