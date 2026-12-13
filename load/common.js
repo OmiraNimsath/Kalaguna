@@ -31,24 +31,30 @@ function pick(list) {
 }
 
 // One request from the mix: mostly current weather, then forecasts, the
-// district list, and a few mistyped districts.
+// district list, and a few mistyped districts. Returns the route and the
+// response, for scripts that look at more than the status.
 export function oneRequest() {
   const roll = Math.random();
   if (roll < 0.6) {
     const res = http.get(`${BASE_URL}/weather/${pick(DISTRICTS)}`, params('weather'));
     check(res, { 'weather: 200': (r) => r.status === 200 });
-  } else if (roll < 0.85) {
+    return { route: 'weather', res };
+  }
+  if (roll < 0.85) {
     const days = 1 + Math.floor(Math.random() * 7);
     const res = http.get(`${BASE_URL}/forecast/${pick(DISTRICTS)}?days=${days}`, params('forecast'));
     check(res, { 'forecast: 200': (r) => r.status === 200 });
-  } else if (roll < 0.95) {
+    return { route: 'forecast', res };
+  }
+  if (roll < 0.95) {
     const res = http.get(`${BASE_URL}/districts`, params('districts'));
     check(res, { 'districts: 200': (r) => r.status === 200 });
-  } else {
-    const res = http.get(`${BASE_URL}/weather/atlantis`,
-      params('unknown', { responseCallback: notFoundIsExpected }));
-    check(res, { 'unknown district: 404': (r) => r.status === 404 });
+    return { route: 'districts', res };
   }
+  const res = http.get(`${BASE_URL}/weather/atlantis`,
+    params('unknown', { responseCallback: notFoundIsExpected }));
+  check(res, { 'unknown district: 404': (r) => r.status === 404 });
+  return { route: 'unknown', res };
 }
 
 // The SLOs, as k6 thresholds: under 0.5% of requests may fail, and 95% must

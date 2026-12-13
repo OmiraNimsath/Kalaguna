@@ -137,7 +137,7 @@ jobs:
       # sending any traffic.
       - name: Check k6 scripts
         run: |
-          for script in load/steady.js load/spike.js; do
+          for script in load/steady.js load/spike.js load/drill.js; do
             k6 inspect "$script" > /dev/null
             echo "ok   $script"
           done

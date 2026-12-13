@@ -105,6 +105,8 @@ Then open http://localhost:9093, choose **New Silence**, and match on `alertname
 
 Staging's forecast-api calls a stub of Open-Meteo through Toxiproxy, so the failure drills can make it slow or cut it off. If staging alerts and no drill is running, check for leftover toxics and remove them. The commands are in [platform/drills/README.md](../platform/drills/README.md).
 
+`scripts/drill.sh` removes its toxics on any exit, even when it is interrupted. A leftover toxic means someone ran `scripts/toxiproxy.sh` by hand. The drills, and what each one showed, are in [docs/drills/](drills/README.md).
+
 ## Cluster under stress
 
 On a laptop, the whole k3d cluster sometimes slows down. Many pods then restart at once, which makes every environment's alerts fire together. Signs: `uptime` shows a load far above the CPU count, `kubectl` is slow to answer, and pods across OpenRiti's namespaces are restarting.
