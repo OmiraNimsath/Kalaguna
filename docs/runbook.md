@@ -71,6 +71,40 @@ Prometheus has not been able to scrape any `forecast-api` pod in the environment
 3. If they are running and ready but still not scraped, check the NetworkPolicy that lets Prometheus in: `kubectl get networkpolicy -n <namespace>` should list one ending in `-metrics`, created by the `prometheus-scrape` trait.
 4. If the whole cluster is struggling, see [Cluster under stress](#cluster-under-stress).
 
+## Building a new version
+
+GitHub cannot reach a cluster on a laptop, so merging into `develop` does not start a build. Once a change is merged, start one by hand. This creates a WorkflowRun from the component's own workflow settings, which build from `develop`. It is the same thing `scripts/setup.sh` does for the first build:
+
+```bash
+run="forecast-api-$(date -u +%Y%m%d%H%M%S)"
+kubectl get component forecast-api -n default -o json |
+  jq --arg name "$run" '{apiVersion: "openchoreo.dev/v1alpha1", kind: "WorkflowRun",
+    metadata: {name: $name, namespace: "default",
+      labels: {"openchoreo.dev/project": "kalaguna", "openchoreo.dev/component": "forecast-api"}},
+    spec: {workflow: .spec.workflow}}' |
+  kubectl apply -f -
+```
+
+Follow it in Argo Workflows at http://localhost:10081, or wait for it and print whether it succeeded:
+
+```bash
+kubectl wait workflowrun "$run" -n default --for=condition=WorkflowCompleted --timeout=40m
+kubectl get workflowrun "$run" -n default \
+  -o jsonpath='{.status.conditions[?(@.type=="WorkflowSucceeded")].status}{"\n"}'
+```
+
+With the build cache, a build of a new commit took about 4 to 5 minutes and downloaded about 44 MB. When it succeeds, OpenRiti records a new ComponentRelease. The component has `autoDeploy: true`, so development moves to it straight away:
+
+```bash
+kubectl get releasebinding forecast-api-development -n default -o jsonpath='{.spec.releaseName}{"\n"}'
+```
+
+Check development, then promote the same release with `scripts/promote.sh staging` and `scripts/promote.sh production`.
+
+- **Start a build only when the cluster is calm.** A build is the heaviest thing the cluster does, and on a laptop that is already short of memory it can tip the cluster into the stalls in [Cluster under stress](#cluster-under-stress). Check first that `uptime` shows a load well below the CPU count.
+- **Never delete WorkflowRuns while a build runs.** Deleting finished runs during a build, on a node near its memory limit, once restarted every pod in the cluster. Leave finished runs in place.
+- **The image tag is the commit.** Building the same commit again reuses its tag. Development still gets the new image, because it pulls on every start ([platform/openriti/README.md](../platform/openriti/README.md)).
+
 ## Rolling back a release
 
 Each environment runs one ComponentRelease: an image and a config snapshot. To go back to an earlier one, list them, newest last:
