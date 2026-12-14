@@ -127,6 +127,11 @@ quiet helm upgrade observability-traces-opensearch \
   -n "$OBS" --reuse-values -f "$P/openriti/observability/values-traces-opensearch.yaml" \
   --wait --timeout 10m
 info "OpenTelemetry collector: CPU limit 500m"
+quiet helm upgrade observability-logs-opensearch \
+  oci://ghcr.io/openchoreo/helm-charts/observability-logs-opensearch --version 0.7.0 \
+  -n "$OBS" --reuse-values -f "$P/openriti/observability/values-logs-opensearch.yaml" \
+  --wait --timeout 10m
+info "OpenSearch: reserves 250m CPU instead of a whole CPU"
 
 helm repo add project-zot http://zotregistry.dev/helm-charts/ >/dev/null 2>&1 || true
 quiet helm repo update project-zot
