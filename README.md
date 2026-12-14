@@ -2,7 +2,7 @@
 
 A weather API for Sri Lanka's 25 districts, written in Ballerina and run on [OpenRiti](https://openriti.dev) on Kubernetes. OpenRiti builds it and promotes it from development to staging to production. Prometheus and Grafana add what OpenRiti's portal does not show: request rates, errors and response times, two SLOs, and burn-rate alerts to Discord. k6 load tests and failure drills check that all of it works when it matters.
 
-> **Status:** local development is finished; everything below was built and measured on a laptop (k3d in WSL2). Still to do: one evening on AWS EC2 to repeat it on a clean machine (its Terraform is written, in [infra/aws/](infra/aws/README.md), but not run yet), the `v1.0.0` release, a blog post and a demo video.
+> **Status:** local development is finished; everything below was built and measured on a laptop (k3d in WSL2). Still to do: one evening on AWS EC2 to repeat it on a clean machine, deployed by GitHub Actions (the Terraform and the pipeline are written, in [infra/aws/](infra/aws/README.md), but not run yet), the `v1.0.0` release, a blog post and a demo video.
 
 ## Why
 
@@ -20,7 +20,7 @@ Kalaguna runs one real service on OpenRiti the way a platform team would, and ad
 | Alertmanager (OpenRiti's own) | Sends multi-window burn-rate alerts to Discord, each linked to its runbook section |
 | Grafana | Four dashboards kept as code: service overview, SLOs, upstream, resources |
 | k6, Toxiproxy and a stub | Load tests and failure drills in staging, which never calls the real Open-Meteo |
-| GitHub Actions | `bal test`, promtool rule tests, kubeconform with OpenRiti's schemas, dashboard checks, `k6 inspect` and ShellCheck on every pull request |
+| GitHub Actions | `bal test`, promtool rule tests, kubeconform with OpenRiti's schemas, dashboard checks, `k6 inspect`, ShellCheck, actionlint and `terraform validate` on every pull request. A second pipeline, written but not run yet, deploys and destroys the AWS environment and delivers new versions to it, signing in with OIDC instead of stored keys |
 
 [docs/architecture.md](docs/architecture.md) shows how the pieces connect, and follows a request, a deploy, a metric and an alert through them.
 
@@ -143,6 +143,7 @@ platform/
 load/                k6 scripts and saved results
 scripts/             setup, teardown, promote, load tests, drills
 infra/aws/           Terraform for one evening on AWS EC2
+infra/aws-bootstrap/ One-time AWS setup for the pipeline: state bucket, OIDC trust, roles
 docs/                Architecture, runbook, decision records, drill write-ups, day-1 test run
 PROJECT_PLAN.md      The plan, with notes where results changed it
 ```
@@ -153,11 +154,11 @@ PROJECT_PLAN.md      The plan, with notes where results changed it
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Components, namespaces, and the deploy, request, metrics and alert flows |
 | [docs/runbook.md](docs/runbook.md) | What to do for each alert, rollbacks, silences, and keeping the cluster healthy |
-| [docs/decisions/](docs/decisions/README.md) | Fourteen decision records, from choosing OpenRiti to exposing the API on AWS |
+| [docs/decisions/](docs/decisions/README.md) | Fifteen decision records, from choosing OpenRiti to deploying AWS from GitHub Actions |
 | [docs/drills/](docs/drills/README.md) | Each failure drill: expectation, timeline, findings |
 | [docs/day-1-test-run.md](docs/day-1-test-run.md) | The first OpenRiti install on WSL2, and what its docs leave out |
 | [load/README.md](load/README.md) | Load tests and their results |
-| [infra/aws/README.md](infra/aws/README.md) | The AWS proof: what Terraform creates, and how to run the evening |
+| [infra/aws/README.md](infra/aws/README.md) | The AWS proof: what Terraform creates, how GitHub Actions deploys it, and how to use it |
 | [PROJECT_PLAN.md](PROJECT_PLAN.md) | Goals, design, SLOs, milestones, risks |
 
 ## Git workflow

@@ -2,7 +2,7 @@
 
 Kalaguna is a weather API for Sri Lanka's 25 districts. It runs on OpenRiti on Kubernetes, with SLOs, dashboards and alerts in Prometheus and Grafana.
 
-**Status:** local development finished on 14 December 2026. The service, platform setup, monitoring, alerts, load tests, failure drills, setup scripts and documents are built and measured. What happened is in [README.md](README.md), [docs/](docs/README.md) and [load/](load/README.md). Still to do: the AWS proof evening (section 12; its Terraform is written, in [infra/aws/](infra/aws/README.md), but not run yet), the `v1.0.0` release, the blog post and the video.
+**Status:** local development finished on 14 December 2026. The service, platform setup, monitoring, alerts, load tests, failure drills, setup scripts and documents are built and measured. What happened is in [README.md](README.md), [docs/](docs/README.md) and [load/](load/README.md). Still to do: the AWS proof evening (section 12; its Terraform and the GitHub Actions pipeline that deploys it are written, in [infra/aws/](infra/aws/README.md), but not run yet), the `v1.0.0` release, the blog post and the video.
 
 This file is the plan as written, with changes marked where results overturned it. Notably, decision 0012 changed the retries, and the WSL memory limit went down, not up.
 
@@ -268,6 +268,8 @@ Each drill has an expected result written down before it runs, and what actually
   - Kubernetes manifests: `kubeconform`
   - Grafana dashboards: JSON validity
   - Terraform: `terraform fmt -check`, `terraform validate`
+  - Shell scripts and workflows: ShellCheck, actionlint
+- **GitHub Actions** also deploys and destroys the AWS proof, and delivers new versions to it, signing in to AWS with OIDC (decision 0015). The laptop cluster cannot be reached from GitHub, so builds there are started by hand.
   - k6 scripts: `k6 inspect`
 - **Stretch:** a manual end-to-end workflow that installs OpenRiti with k3d on a GitHub-hosted runner, deploys the service, runs a smoke test and a short k6 run.
 
@@ -301,13 +303,14 @@ Kalaguna/
 │   └── drills/                Toxiproxy and stub manifests
 ├── load/                      k6 scripts
 ├── infra/aws/                 Terraform for the proof deployment
+├── infra/aws-bootstrap/       one-time AWS setup for the pipeline (state bucket, OIDC, roles)
 ├── scripts/                   setup.sh, teardown.sh, drill helpers
 ├── docs/
 │   ├── architecture.md
 │   ├── runbook.md             what to do when each alert fires
 │   ├── decisions/             architecture decision records
 │   └── drills/                drill plans and results
-├── .github/workflows/         ci.yml, e2e.yml (stretch)
+├── .github/workflows/         ci.yml; aws.yml and aws-delivery.yml for the AWS proof
 ├── PROJECT_PLAN.md            this file
 ├── README.md
 └── LICENSE                    Apache 2.0
@@ -344,7 +347,7 @@ Run the same setup on AWS for one evening, capture the proof, record the demo vi
 - **Admin access:** AWS Systems Manager Session Manager port forwarding to the OpenRiti portal and Grafana. The instance has an IAM role with `AmazonSSMManagedInstanceCore`.
 - **Self-destruct:** `instance_initiated_shutdown_behavior = "terminate"` and a shutdown timer of 8 hours in user data. The instance deletes itself even if `terraform destroy` is forgotten.
 - **Not used:** EKS ($0.10/hour for the control plane alone, plus load balancers and a storage driver), NAT gateways, load balancers, Elastic IPs.
-- **Credentials:** short-lived only (a GitHub Actions OIDC role or a local SSO session). No long-lived keys in the repo.
+- **Credentials:** short-lived only. *What was chosen:* GitHub Actions signs in with OIDC roles from `infra/aws-bootstrap` (decision 0015); a laptop uses an `aws login` session. No long-lived keys anywhere.
 - **Optional:** a temporary DNS record for the API, removed at teardown.
 - **Tags:** every resource is tagged `Project=kalaguna`.
 

@@ -74,11 +74,13 @@ Kalaguna changes OpenRiti's install in a few places, listed in [platform/openrit
 
 ## Deploy flow
 
-1. A `WorkflowRun` builds `forecast-api` from the `develop` branch, using the workflow settings on the component in [component.yaml](../platform/openriti/component.yaml). `scripts/setup.sh` starts the first one.
+1. A `WorkflowRun` builds `forecast-api` from the `develop` branch, using the workflow settings on the component in [component.yaml](../platform/openriti/component.yaml). `scripts/setup.sh` starts the first one, and `scripts/build.sh` any later one.
 2. The build runs in Argo Workflows with OpenRiti's Ballerina buildpack. Base images and the JDK and Ballerina layers come from the Zot cache, so a build downloads about 44 MB instead of 670 MB. The image is tagged with the commit and pushed to the cluster's registry.
 3. OpenRiti records a **ComponentRelease**: the image plus a snapshot of the workload's configuration.
 4. The component has `autoDeploy: true`, so the release is deployed to **development** straight away.
 5. `scripts/promote.sh staging`, then `scripts/promote.sh production`, point the next environment's ReleaseBinding at the same release, with that environment's own settings from [platform/openriti/environments/](../platform/openriti/environments/). Nothing is rebuilt. The script waits for the rollout to finish.
+
+On the laptop, steps 1 and 5 are started by hand, because GitHub cannot reach the cluster. On the AWS proof, GitHub Actions starts them, signed in with OIDC (decision 0015). A push to `develop` that changes `forecast-api/` runs `scripts/build.sh` on the instance through Systems Manager, and promotions run from the same workflow, production only after approval. Another workflow creates and destroys the AWS environment itself.
 
 | Environment | Pods | CPU request / limit | Memory request / limit | Upstream | Fresh / stale limit |
 |---|---|---|---|---|---|

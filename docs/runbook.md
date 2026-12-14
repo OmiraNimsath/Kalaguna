@@ -73,7 +73,9 @@ Prometheus has not been able to scrape any `forecast-api` pod in the environment
 
 ## Building a new version
 
-GitHub cannot reach a cluster on a laptop, so merging into `develop` does not start a build. Once a change is merged, start one by hand. This creates a WorkflowRun from the component's own workflow settings, which build from `develop`. It is the same thing `scripts/setup.sh` does for the first build:
+GitHub cannot reach a cluster on a laptop, so merging into `develop` does not start a build. Once a change is merged, start one by hand with `scripts/build.sh`. It builds from `develop`, waits for the build, and waits until development runs the new release. On the AWS environment, a push to `develop` does this by itself ([infra/aws/README.md](../infra/aws/README.md#delivering-new-versions)).
+
+What `scripts/build.sh` does, step by step: it creates a WorkflowRun from the component's own workflow settings, the same thing `scripts/setup.sh` does for the first build:
 
 ```bash
 run="forecast-api-$(date -u +%Y%m%d%H%M%S)"
