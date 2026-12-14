@@ -1,0 +1,65 @@
+#!/bin/bash
+# User data for the Kalaguna proof instance. cloud-init runs it once, as
+# root, on first boot. Terraform fills in lifetime_hours, repo_url and
+# git_ref (instance.tf). Its output is in /var/log/cloud-init-output.log.
+set -euo pipefail
+
+# 1. Self-destruct, first, so the instance ends even if everything after
+#    this fails. Powering off terminates the instance
+#    (instance_initiated_shutdown_behavior). A timer compares the clock with
+#    a deadline fixed now, so a reboot does not reset it.
+install -d /etc/kalaguna
+echo $(( $(date +%s) + ${lifetime_hours} * 3600 )) > /etc/kalaguna/deadline
+
+cat > /usr/local/sbin/kalaguna-deadline <<'EOF'
+#!/bin/sh
+if [ "$(date +%s)" -ge "$(cat /etc/kalaguna/deadline)" ]; then
+  logger -t kalaguna "deadline reached; powering off, which terminates the instance"
+  systemctl poweroff
+fi
+EOF
+chmod 755 /usr/local/sbin/kalaguna-deadline
+
+cat > /etc/systemd/system/kalaguna-deadline.service <<'EOF'
+[Unit]
+Description=Power off the Kalaguna proof instance once its deadline has passed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/kalaguna-deadline
+EOF
+
+cat > /etc/systemd/system/kalaguna-deadline.timer <<'EOF'
+[Unit]
+Description=Check the Kalaguna proof instance's deadline every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+
+[Install]
+WantedBy=timers.target
+EOF
+
+systemctl daemon-reload
+systemctl enable --now kalaguna-deadline.timer
+
+# A second guard that does not depend on the timer.
+shutdown -P +$(( ${lifetime_hours} * 60 )) "Kalaguna proof: lifetime reached, terminating"
+
+# 2. Clone the repository and run the setup. Ubuntu's own first-boot
+#    updates can hold the package locks for a while, so apt-get waits for
+#    them and tries again instead of failing.
+export DEBIAN_FRONTEND=noninteractive
+apt_get() {
+  for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    apt-get -o DPkg::Lock::Timeout=600 -q "$@" && return 0
+    echo "apt-get $1 failed (attempt $attempt of 10); trying again in 15 s"
+    sleep 15
+  done
+  return 1
+}
+apt_get update
+apt_get install -y git
+git clone --depth 1 --branch '${git_ref}' '${repo_url}' /opt/kalaguna
+exec bash /opt/kalaguna/infra/aws/bootstrap.sh

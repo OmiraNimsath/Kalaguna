@@ -2,7 +2,7 @@
 
 A weather API for Sri Lanka's 25 districts, written in Ballerina and run on [OpenRiti](https://openriti.dev) on Kubernetes. OpenRiti builds it and promotes it from development to staging to production. Prometheus and Grafana add what OpenRiti's portal does not show: request rates, errors and response times, two SLOs, and burn-rate alerts to Discord. k6 load tests and failure drills check that all of it works when it matters.
 
-> **Status:** local development is finished; everything below was built and measured on a laptop (k3d in WSL2). Still to do: one evening on AWS EC2 to repeat it on a clean machine, the `v1.0.0` release, a blog post and a demo video.
+> **Status:** local development is finished; everything below was built and measured on a laptop (k3d in WSL2). Still to do: one evening on AWS EC2 to repeat it on a clean machine (its Terraform is written, in [infra/aws/](infra/aws/README.md), but not run yet), the `v1.0.0` release, a blog post and a demo video.
 
 ## Why
 
@@ -142,6 +142,7 @@ platform/
   drills/            Open-Meteo stub and Toxiproxy for staging
 load/                k6 scripts and saved results
 scripts/             setup, teardown, promote, load tests, drills
+infra/aws/           Terraform for one evening on AWS EC2
 docs/                Architecture, runbook, decision records, drill write-ups, day-1 test run
 PROJECT_PLAN.md      The plan, with notes where results changed it
 ```
@@ -152,10 +153,11 @@ PROJECT_PLAN.md      The plan, with notes where results changed it
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Components, namespaces, and the deploy, request, metrics and alert flows |
 | [docs/runbook.md](docs/runbook.md) | What to do for each alert, rollbacks, silences, and keeping the cluster healthy |
-| [docs/decisions/](docs/decisions/README.md) | Thirteen decision records, from choosing OpenRiti to the setup script |
+| [docs/decisions/](docs/decisions/README.md) | Fourteen decision records, from choosing OpenRiti to exposing the API on AWS |
 | [docs/drills/](docs/drills/README.md) | Each failure drill: expectation, timeline, findings |
 | [docs/day-1-test-run.md](docs/day-1-test-run.md) | The first OpenRiti install on WSL2, and what its docs leave out |
 | [load/README.md](load/README.md) | Load tests and their results |
+| [infra/aws/README.md](infra/aws/README.md) | The AWS proof: what Terraform creates, and how to run the evening |
 | [PROJECT_PLAN.md](PROJECT_PLAN.md) | Goals, design, SLOs, milestones, risks |
 
 ## Git workflow
