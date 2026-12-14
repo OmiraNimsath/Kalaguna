@@ -2,9 +2,12 @@
 
 Kalaguna is a weather API for Sri Lanka's 25 districts. It runs on OpenRiti on Kubernetes, with SLOs, dashboards and alerts in Prometheus and Grafana.
 
-**Status:** planning. The day-1 test run is done (see [docs/day-1-test-run.md](docs/day-1-test-run.md)). Kalaguna itself is not built yet, so everything below is a plan, not a result.
+**Status:** local development finished on 14 December 2026. The service, platform setup, monitoring, alerts, load tests, failure drills, setup scripts and documents are built and measured. What happened is in [README.md](README.md), [docs/](docs/README.md) and [load/](load/README.md). Still to do: the AWS proof evening (section 12), the `v1.0.0` release, the blog post and the video.
+
+This file is the plan as written, with changes marked where results overturned it. Notably, decision 0012 changed the retries, and the WSL memory limit went down, not up.
+
 **Author:** Omira Kularatne
-**Last updated:** 11 December 2026
+**Last updated:** 14 December 2026
 
 ---
 
@@ -177,11 +180,18 @@ OpenRiti's docs don't cover Windows or WSL, and they warn that Docker Desktop ma
 
   ```ini
   [wsl2]
-  memory=10GB
-  processors=8
+  memory=9GB
+  processors=14
   ```
 
-If this needs steps the OpenRiti docs don't have, write them up as a docs contribution to OpenRiti.
+*Changed during the project.* The plan said 10 GB and 8 processors. At 10 GB, Windows on this 15.4 GB laptop ran short of memory, paged out WSL's memory and stalled the whole cluster. That was the cause of every restart storm. 9 GB leaves Windows enough, as long as large Windows programs are kept in check. The [runbook](docs/runbook.md#cluster-under-stress) has the signs and checks.
+
+Also needed, and not in OpenRiti's docs:
+- an inotify instance limit of 512
+- a WSL session kept open, or WSL stops the cluster
+- restarting only with k3d, after cleaning the node's log if WSL stopped on its own
+
+They are in [docs/day-1-test-run.md](docs/day-1-test-run.md) and the [runbook](docs/runbook.md#the-cluster-restarted-on-its-own). They are worth contributing to OpenRiti's docs.
 
 ## 7. Monitoring: Prometheus and Grafana
 
@@ -303,17 +313,21 @@ Kalaguna/
 └── LICENSE                    Apache 2.0
 ```
 
-## 11. Local setup (planned)
+## 11. Local setup
 
 1. Set the WSL memory limit (section 6) and restart WSL.
-2. In WSL Debian, install Docker Engine, k3d, kubectl, Helm, Ballerina, k6 and Terraform.
-3. Install OpenRiti v1.3.4 on k3d with the build and observability planes.
-4. Run `scripts/setup.sh`, which:
-   - creates the OpenRiti project and component
-   - installs Grafana, its dashboards and alerting
-   - installs Toxiproxy and the stub in staging
-   - prints the portal, Grafana and API URLs
-5. `scripts/teardown.sh` deletes the k3d cluster.
+2. In WSL Debian, install Docker Engine, k3d, kubectl, Helm and jq; Ballerina and k6 to run the tests; Terraform for the AWS proof.
+3. Run `scripts/setup.sh --install-openriti`, which:
+   - installs OpenRiti v1.3.4 on k3d with the build and observability planes, using OpenRiti's own installer, pinned and checksum-verified
+   - applies Kalaguna's changes to OpenRiti's install (resource fixes, Prometheus retention, the build cache)
+   - creates the OpenRiti project and component, and builds `forecast-api` once
+   - adds the ServiceMonitor, SLO rules, alerts and the Discord route, asking for the webhook URL without echoing it
+   - installs Grafana and its dashboards
+   - deploys Toxiproxy and the stub to staging, and promotes `forecast-api` to staging and production
+   - checks every environment answers, and prints the portal, Grafana and API URLs
+4. `scripts/teardown.sh` deletes the k3d cluster, after asking for its name.
+
+`scripts/setup.sh` without `--install-openriti` works on an existing install. It is safe to run again, and it never promotes on a re-run. Decision [0013](docs/decisions/0013-one-setup-script-on-top-of-openriti-s-installer.md) explains the design.
 
 ## 12. AWS proof deployment
 
@@ -395,7 +409,7 @@ Budget cap: **$5**. With the 8-hour self-destruct, the worst case is about $1.80
 | Risk | Plan |
 |---|---|
 | OpenRiti won't run on WSL2 | Try Docker Engine in WSL first. If it still fails, do the test run on the EC2 setup (about $0.10/hour), or fall back to plain k3d with kube-prometheus-stack and keep the same Ballerina service. |
-| Not enough memory locally | Raise the WSL limit to 10 GB; turn off the build plane between builds if needed. |
+| Not enough memory locally | Raise the WSL limit to 10 GB; turn off the build plane between builds if needed. *What happened:* the opposite. Windows ran short at 10 GB, so the limit went down to 9 GB, and k3s's own metrics were dropped from Prometheus (section 6). |
 | OpenRiti's Prometheus can't scrape the service | Add a ServiceMonitor or scrape config. If that's not possible, run a separate Prometheus for the service only. Either way, document it. |
 | Ballerina doesn't export latency histograms | Add a custom counter of requests over 500 ms for the latency SLI. |
 | Open-Meteo rate limits | Cache for 15 minutes; never point load tests or drills at it. |
