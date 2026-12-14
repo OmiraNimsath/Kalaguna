@@ -1,0 +1,110 @@
+name: Deliver to AWS
+
+# Delivers forecast-api to the AWS environment, when one is running.
+#
+#   a push to develop that changes forecast-api/   build it on the AWS cluster.
+#                                                  OpenRiti then deploys it to
+#                                                  development
+#   Run workflow, "build"                          the same, started by hand
+#   Run workflow, "promote to staging"             scripts/promote.sh staging
+#   Run workflow, "promote to production"          scripts/promote.sh production,
+#                                                  after the owner's approval
+#
+# The commands run on the instance through Systems Manager
+# (scripts/aws-run.sh), so the cluster needs no open port. With no AWS
+# environment running there is nothing to deliver to, and the run says so
+# and succeeds.
+
+on:
+  push:
+    branches:
+      - develop
+    paths:
+      - forecast-api/**
+  workflow_dispatch:
+    inputs:
+      step:
+        description: What to deliver
+        type: choice
+        options:
+          - build
+          - promote to staging
+          - promote to production
+        default: build
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: aws-delivery
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-south-1
+  STEP: ${{ inputs.step || 'build' }}
+
+jobs:
+  deliver:
+    name: ${{ inputs.step || 'build' }}
+    if: inputs.step != 'promote to production'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Sign in to AWS with the deliver role
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/kalaguna-github-deliver
+          role-session-name: kalaguna-deliver-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: Run it on the AWS instance
+        shell: bash
+        run: |
+          case "$STEP" in
+            build) command=scripts/build.sh ;;
+            "promote to staging") command="scripts/promote.sh staging" ;;
+            *) echo "unknown step: $STEP" >&2; exit 2 ;;
+          esac
+          # The instance's copy of the scripts first catches up with the
+          # branch this run is for.
+          status=0
+          printf 'git fetch -q --depth 1 origin %s && git reset -q --hard FETCH_HEAD\n%s\n' \
+            "$GITHUB_REF_NAME" "$command" | scripts/aws-run.sh 3000 || status=$?
+          if [ "$status" -eq 3 ]; then
+            echo "::notice::No AWS environment is running, so there is nothing to deliver to."
+            exit 0
+          fi
+          exit "$status"
+
+  promote-production:
+    name: promote to production
+    if: inputs.step == 'promote to production'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: aws
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Sign in to AWS with the deploy role
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/kalaguna-github-deploy
+          role-session-name: kalaguna-promote-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: Promote staging's release to production
+        shell: bash
+        run: |
+          status=0
+          printf 'git fetch -q --depth 1 origin %s && git reset -q --hard FETCH_HEAD\nscripts/promote.sh production\n' \
+            "$GITHUB_REF_NAME" | scripts/aws-run.sh 1500 || status=$?
+          if [ "$status" -eq 3 ]; then
+            echo "::error::No AWS environment is running."
+          fi
+          exit "$status"

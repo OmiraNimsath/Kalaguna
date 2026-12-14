@@ -1,0 +1,191 @@
+name: AWS environment
+
+# Plans, creates and destroys the AWS proof (infra/aws) from GitHub Actions.
+# GitHub holds no AWS keys. Each job assumes one of the roles that
+# infra/aws-bootstrap creates, with GitHub's OIDC token, for one short
+# session (decision 0015).
+#
+#   a pull request that changes infra/aws   plan, with the read-only role
+#   Run workflow, "deploy"                  plan, then, after approval, apply
+#                                           and wait for the instance to set
+#                                           itself up
+#   Run workflow, "destroy"                 plan the destroy, then, after
+#                                           approval, destroy
+#
+# Applying and destroying happen in the `aws` environment, which waits for
+# the owner's approval. Only jobs there can assume the deploy role.
+
+on:
+  pull_request:
+    paths:
+      - infra/aws/**
+      - .github/workflows/aws.yml
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do with the AWS environment
+        type: choice
+        options:
+          - deploy
+          - destroy
+        default: deploy
+
+permissions:
+  contents: read
+  id-token: write
+
+# One run at a time, and never cancel a run halfway through an apply.
+concurrency:
+  group: aws-environment
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-south-1
+  TERRAFORM_VERSION: 1.15.8
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  # The branch the instance sets itself up from: the pull request's branch,
+  # or the branch the workflow was started from.
+  GIT_REF: ${{ github.head_ref || github.ref_name }}
+  ACTION: ${{ inputs.action || 'plan' }}
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Pull requests from forks get no OIDC token, so only branches of this
+    # repository are planned.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    defaults:
+      run:
+        shell: bash
+        working-directory: infra/aws
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Terraform
+        run: |
+          base="https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}"
+          name="terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$base/$name"
+          curl -fsSLO "$base/terraform_${TERRAFORM_VERSION}_SHA256SUMS"
+          grep " $name\$" "terraform_${TERRAFORM_VERSION}_SHA256SUMS" | sha256sum -c -
+          unzip -q "$name" terraform
+          sudo install terraform /usr/local/bin/terraform
+
+      - name: Sign in to AWS with the read-only plan role
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/kalaguna-github-plan
+          role-session-name: kalaguna-plan-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: Init
+        env:
+          STATE_BUCKET: kalaguna-tfstate-${{ secrets.AWS_ACCOUNT_ID }}
+        run: terraform init -backend-config="bucket=${STATE_BUCKET}"
+
+      - name: Plan
+        run: |
+          args=(-no-color "-var=git_ref=${GIT_REF}")
+          if [ "$ACTION" = destroy ]; then
+            args+=(-destroy)
+          fi
+          terraform plan "${args[@]}" | tee "$RUNNER_TEMP/plan.txt"
+          {
+            echo "### Plan: ${ACTION}, from ${GIT_REF}"
+            echo
+            grep -E '^(Plan:|No changes)' "$RUNNER_TEMP/plan.txt" || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  apply:
+    name: ${{ inputs.action == 'destroy' && 'Destroy' || 'Apply' }}
+    needs: plan
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    # Applying takes a few minutes; the instance's own setup up to 90.
+    timeout-minutes: 110
+    environment:
+      name: aws
+      url: ${{ steps.result.outputs.api_url }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: infra/aws
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Terraform
+        run: |
+          base="https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}"
+          name="terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$base/$name"
+          curl -fsSLO "$base/terraform_${TERRAFORM_VERSION}_SHA256SUMS"
+          grep " $name\$" "terraform_${TERRAFORM_VERSION}_SHA256SUMS" | sha256sum -c -
+          unzip -q "$name" terraform
+          sudo install terraform /usr/local/bin/terraform
+
+      - name: Sign in to AWS with the deploy role
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/kalaguna-github-deploy
+          role-session-name: kalaguna-deploy-${{ github.run_id }}
+          role-duration-seconds: 7200
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: Init
+        env:
+          STATE_BUCKET: kalaguna-tfstate-${{ secrets.AWS_ACCOUNT_ID }}
+        run: terraform init -backend-config="bucket=${STATE_BUCKET}"
+
+      # The reviewer approved the plan the job above printed. Terraform plans
+      # again here and applies that; with one person deploying, nothing
+      # changes in between.
+      - name: Apply
+        if: inputs.action == 'deploy'
+        run: terraform apply -auto-approve -no-color "-var=git_ref=${GIT_REF}"
+
+      - name: Destroy
+        if: inputs.action == 'destroy'
+        run: terraform destroy -auto-approve -no-color "-var=git_ref=${GIT_REF}"
+
+      - name: Wait for the instance to set itself up
+        if: inputs.action == 'deploy'
+        working-directory: .
+        run: |
+          scripts/aws-run.sh 5400 <<'EOF'
+          log=/var/log/kalaguna-setup.log
+          for _ in $(seq 1 85); do
+            if grep -q 'KALAGUNA SETUP FINISHED' "$log" 2>/dev/null; then
+              tail -n 30 "$log"
+              exit 0
+            fi
+            if grep -q 'KALAGUNA SETUP FAILED' "$log" 2>/dev/null; then
+              tail -n 80 "$log"
+              exit 1
+            fi
+            sleep 60
+          done
+          echo "Setup has not finished after 85 minutes."
+          tail -n 40 "$log" 2>/dev/null
+          exit 1
+          EOF
+
+      - name: Report
+        id: result
+        if: inputs.action == 'deploy'
+        run: |
+          api_url="$(terraform output -raw api_url)"
+          echo "api_url=${api_url}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### The AWS environment is up"
+            echo
+            echo "- Production API: ${api_url}"
+            echo "- $(terraform output -raw self_destruct)"
+            echo "- Portal, Grafana and Argo: see infra/aws/README.md for the port forwards"
+          } >> "$GITHUB_STEP_SUMMARY"
