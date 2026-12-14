@@ -66,7 +66,7 @@ jobs:
       - name: Check shell scripts
         run: |
           shellcheck --version | head -2
-          shellcheck --severity=warning scripts/*.sh
+          shellcheck --severity=warning scripts/*.sh infra/aws/*.sh
 
       - name: Install promtool
         run: |
@@ -148,3 +148,47 @@ jobs:
             k6 inspect "$script" > /dev/null
             echo "ok   $script"
           done
+
+  aws:
+    name: AWS proof Terraform
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # The version infra/aws was written and checked with.
+      TERRAFORM_VERSION: 1.15.8
+    defaults:
+      run:
+        working-directory: infra/aws
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Terraform
+        run: |
+          base="https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}"
+          name="terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$base/$name"
+          curl -fsSLO "$base/terraform_${TERRAFORM_VERSION}_SHA256SUMS"
+          grep " $name\$" "terraform_${TERRAFORM_VERSION}_SHA256SUMS" | sha256sum -c -
+          unzip -q "$name" terraform
+          sudo install terraform /usr/local/bin/terraform
+          terraform version
+
+      - name: Check formatting
+        run: terraform fmt -check -diff -recursive
+
+      # No backend and no AWS credentials: init only fetches the provider
+      # pinned in .terraform.lock.hcl, and validate checks the code offline.
+      - name: Validate
+        run: |
+          terraform init -backend=false -input=false -lockfile=readonly
+          terraform validate
+
+      # The user data is a template, so ShellCheck can only check it once
+      # rendered. terraform console prints it between <<EOT and EOT.
+      - name: Check the rendered user data
+        run: |
+          echo 'templatefile("user-data.sh.tftpl", {lifetime_hours = 8, repo_url = "https://github.com/example/repo.git", git_ref = "develop"})' |
+            terraform console | sed '1d;$d' > "$RUNNER_TEMP/user-data.sh"
+          head -1 "$RUNNER_TEMP/user-data.sh"
+          shellcheck --severity=warning "$RUNNER_TEMP/user-data.sh"
