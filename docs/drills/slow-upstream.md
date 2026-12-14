@@ -96,3 +96,27 @@ At 18:59:17, 24 seconds after the delay was removed, a request for Nuwara Eliya 
 The expectation assumed entries are at most about 70 seconds old when a drill starts. That holds on average, but traffic picks districts at random. A district one pod has not been asked about for a while can hold an older entry: this one was at least 95 seconds old when the delay started. The 3-minute delay plus the breaker's 30-second wait was enough to push it past 300 seconds.
 
 This is an edge of staging's shortened timings rather than a service bug. Production's stale limit is 6 hours, against a 30-second breaker reset. It does show that the breaker's reset time also delays recovery: requests can fail for up to 30 seconds after the upstream is back.
+
+## After the fix
+
+Finding 1 led to decision [0012](../decisions/0012-serve-stale-data-while-the-upstream-is-failing.md):
+- while the upstream is failing, stale data is returned at once and refreshed in the background
+- timeouts are no longer retried
+
+Release `forecast-api-6dd8bcf4d` (image `v1-1c0a3536`) has the change. It was promoted to staging, and the drill was run twice more on 2026-12-13. Both runs were disturbed by the laptop: the whole cluster stalled for a minute or more at a time, and containers across it restarted (7 in the first rerun, 22 in the second). Both results files are kept, each with a note saying what is and is not valid:
+- [results/2026-12-13T2104Z-slow-upstream.md](results/2026-12-13T2104Z-slow-upstream.md)
+- [results/2026-12-13T2121Z-slow-upstream.md](results/2026-12-13T2121Z-slow-upstream.md)
+
+The only clean measurement is the first two minutes of the delay in the second rerun, from 21:24:39 to about 21:26:40. Compared with the same two minutes of the original drill:
+
+| First 2 minutes of the 3 s delay | Requests | Slower than 500 ms | Slowest | Stale answers | 5xx |
+|---|---|---|---|---|---|
+| Before the fix (18:56 to 18:58) | 601 | 66 (11.0%), each about 7.4 s | 7,453 ms | 428 | 0 |
+| After the fix (21:24:40 to 21:26:39) | 600 | 8 (1.3%) | 2,078 ms | 366 | 10 |
+
+- **No request waited 7.4 s.** The slowest waited for one 2-second timeout, with no retries.
+- **After the first failure, cached data came back at once.** In the 90 seconds after the first 30, only 3 of 453 requests took longer than 500 ms, and the mean was 19 ms. Before the fix, the breaker's reset bursts kept making requests wait 7.4 s, every 30 seconds or so.
+- **The breaker's bursts still happen, but nobody waits for them.** While the breakers were open, the service still made 8 to 12 timed-out calls a minute, now from background refreshes.
+- **The 10 503s are explained by the stall.** Both staging pods had restarted in it, about 40 seconds before the delay began, so not every district was cached yet. An uncached district's first lookup waited one timeout, found no data and returned 503, as designed when there is nothing to fall back on. The original drill started with caches that were 3 minutes warm.
+
+Not measured cleanly: the whole 3-minute delay, and the recovery after it. Both stalls fell there. The drill is repeated on the AWS proof evening, on a machine that runs nothing else.
