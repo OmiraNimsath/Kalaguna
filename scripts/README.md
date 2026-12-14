@@ -13,7 +13,14 @@ Shell scripts for setting up, running and testing Kalaguna. They are written for
 
 | Script | What it does |
 |---|---|
+| `build.sh` | Builds forecast-api from `develop` on the cluster, and waits until development runs the new release |
 | `promote.sh <environment> [component]` | Promotes the release running in the previous environment, with the target environment's settings, and waits for the rollout |
+
+## AWS
+
+| Script | What it does |
+|---|---|
+| `aws-run.sh [timeout-seconds] < script.sh` | Runs a bash script on the AWS proof instance through Systems Manager, as root in `/opt/kalaguna`, and prints its output. Needs the AWS CLI, signed in. The GitHub Actions workflows use it to build and promote; from a laptop, it runs commands without opening a shell |
 
 ## Monitoring
 

@@ -1,8 +1,11 @@
 # infra/aws
 
-Terraform for the AWS proof: the same k3d and OpenRiti setup as the laptop, on one EC2 instance, for one evening. [Decision 0005](../../docs/decisions/0005-ec2-and-k3d-for-the-aws-proof.md) explains why it is EC2 and not EKS. [Decision 0014](../../docs/decisions/0014-public-api-through-nginx-on-port-80.md) explains how the API is reached from outside.
+Terraform for the AWS proof: the same k3d and OpenRiti setup as the laptop, on one EC2 instance, for one evening. Three decision records explain the choices:
+- [0005](../../docs/decisions/0005-ec2-and-k3d-for-the-aws-proof.md): why it is EC2 and not EKS
+- [0014](../../docs/decisions/0014-public-api-through-nginx-on-port-80.md): how the API is reached from outside
+- [0015](../../docs/decisions/0015-deploy-the-aws-environment-from-github-actions.md): why GitHub Actions deploys it
 
-The code is checked in CI (`terraform fmt`, `terraform validate`, ShellCheck). It has not been applied yet; that happens on the proof evening.
+GitHub Actions creates and destroys it ([.github/workflows/aws.yml](../../.github/workflows/aws.yml)), and delivers new versions of forecast-api to it ([aws-delivery.yml](../../.github/workflows/aws-delivery.yml)). GitHub holds no AWS keys: each job signs in with GitHub's OIDC token, through roles that [infra/aws-bootstrap](../aws-bootstrap/README.md) creates once. A laptop can run the same Terraform too.
 
 ## What it creates
 
@@ -11,15 +14,17 @@ The code is checked in CI (`terraform fmt`, `terraform validate`, ShellCheck). I
 | VPC `10.100.0.0/16` (clear of k3s's `10.42` and `10.43` ranges), one public subnet, an internet gateway and a route table | Its own network, so nothing else in the account is touched. No NAT gateway, load balancer or Elastic IP, which bill by the hour and keep billing when forgotten |
 | The VPC's default security group, with its rules removed | Nothing uses it; this closes it |
 | Security group `kalaguna-proof` | Inbound TCP 80 only, from `api_allowed_cidrs`. No SSH. All outbound |
-| IAM role and instance profile | `AmazonSSMManagedInstanceCore` only: Session Manager shells and port forwarding, nothing else |
+| IAM role and instance profile | `AmazonSSMManagedInstanceCore` only: Session Manager shells, port forwarding and commands, nothing else |
 | EC2 `t3a.xlarge`, Ubuntu 24.04 LTS | 50 GB encrypted gp3 disk, deleted with the instance. No key pair. IMDSv2 only, with one network hop, so containers cannot reach the instance's credentials. CPU credits unlimited, so builds are not slowed down |
 
 Every resource is tagged `Project=kalaguna`. The only things it looks up and does not own are the Ubuntu image and the zones that offer the instance type.
 
+The state is kept in S3 (`kalaguna-tfstate-<account ID>`, key `aws-proof/terraform.tfstate`), so GitHub Actions and a laptop share one record of what exists. S3 also holds the lock, so two runs cannot change it at once.
+
 ## What the instance does on first boot
 
-1. **The self-destruct comes first** ([user-data.sh.tftpl](user-data.sh.tftpl)). It writes a deadline `lifetime_hours` from now (8 by default) and a systemd timer that checks it every minute, so a reboot does not reset it. A scheduled `shutdown` is a second guard. Powering off terminates the instance and deletes its disk, even if `terraform destroy` is never run.
-2. It clones this repository at `git_ref` (`develop` by default) to `/opt/kalaguna` and runs [bootstrap.sh](bootstrap.sh), which:
+1. **The self-destruct comes first** ([user-data.sh.tftpl](user-data.sh.tftpl)). It writes a deadline `lifetime_hours` from now (8 by default) and a systemd timer that checks it every minute, so a reboot does not reset it. A scheduled `shutdown` is a second guard. Powering off terminates the instance and deletes its disk, even if nobody destroys it.
+2. It clones this repository at `git_ref` to `/opt/kalaguna` and runs [bootstrap.sh](bootstrap.sh), which:
    - installs Docker Engine from Docker's repository, plus jq and nginx
    - installs k3d 5.9.0, kubectl 1.36.8, Helm 3.22.2 and k6 2.4.0, the laptop's versions, each checked against its publisher's SHA-256
    - raises the inotify limit, as on the laptop
@@ -30,63 +35,75 @@ Everything is logged to `/var/log/kalaguna-setup.log`, which ends with `KALAGUNA
 
 ## Cost
 
-About $0.70 for a 6-hour evening, at most $1.40 with CPU credits; the budget is $5. Section 12 of [PROJECT_PLAN.md](../../PROJECT_PLAN.md#12-aws-proof-deployment) has the breakdown. If the instance ends itself, the VPC, security groups and IAM role stay until `terraform destroy` is run, but they cost nothing.
+About $0.70 for a 6-hour evening, at most $1.40 with CPU credits; the budget is $5. Section 12 of [PROJECT_PLAN.md](../../PROJECT_PLAN.md#12-aws-proof-deployment) has the breakdown. If the instance ends itself, the VPC, security groups and IAM role stay until they are destroyed, but they cost nothing. The state bucket costs fractions of a cent a month.
 
-## Before the evening
+## Deploying it with GitHub Actions
 
-On the laptop:
+Once [infra/aws-bootstrap](../aws-bootstrap/README.md) has been applied, and the repository has the `AWS_ACCOUNT_ID` secret and the protected `aws` environment it describes:
 
-- Terraform 1.10 or newer (this was written with 1.15.8), the AWS CLI v2, and the AWS CLI's **Session Manager plugin**, which shells and port forwarding need.
-- **Short-lived credentials only**, for example an IAM Identity Center (SSO) session: `aws sso login --profile <profile>`, then `export AWS_PROFILE=<profile>`. Check with `aws sts get-caller-identity`. Never put keys in a file in this repository.
-- To make the cost check exact, activate `Project` as a cost allocation tag in the Billing console. It takes up to a day to show up.
-- The instance clones from GitHub, so whatever it should run must be pushed to `git_ref` first.
-- Stop the local cluster (`k3d cluster stop openchoreo`). Port forwarding uses the same local ports.
+1. **Actions → AWS environment → Run workflow**, from `develop`, with **deploy**.
+2. The **Plan** job prints what Terraform will create. Read it.
+3. The **Apply** job waits for approval: **Review deployments → aws → Approve and deploy**.
+4. It applies, then waits for the instance to finish setting itself up, which takes 30 to 60 minutes. The run's summary gives the public API's address when it is done. The `aws` environment's page links to it too.
 
-## Running it
+To destroy it: the same workflow with **destroy**, and approve again.
 
-From `infra/aws`:
+A pull request that changes `infra/aws` gets a plan automatically, with the read-only role.
 
-```bash
-terraform init
-terraform apply          # shows the plan, then creates it all in about 2 minutes
-terraform output         # instance ID, API URL, and the commands below
-```
+### Delivering new versions
 
-**Follow the setup.** Run the command that `terraform output -raw shell` prints. In that shell, run `sudo tail -f /var/log/kalaguna-setup.log` and wait for the last line.
+While the environment runs, a push to `develop` that changes `forecast-api/` builds the new version on the AWS cluster. OpenRiti then deploys it to development. **Actions → Deliver to AWS → Run workflow** does the rest:
 
-**Then, in a shell on the instance, as root (`sudo -i`):**
+| Step | What it runs on the instance | Approval |
+|---|---|---|
+| `build` | `scripts/build.sh`: build from `develop`, wait for development | No |
+| `promote to staging` | `scripts/promote.sh staging` | No |
+| `promote to production` | `scripts/promote.sh production` | Yes, in the `aws` environment |
 
-- Set the Discord webhook with the command in the [runbook](../../docs/runbook.md#setting-the-discord-webhook). Setup skips it because it has no terminal. Then run `cd /opt/kalaguna && scripts/test-alert.sh`.
-- Get Grafana's password: `kubectl get secret grafana-admin -n grafana -o jsonpath='{.data.admin-password}' | base64 -d; echo`
-- Load tests and drills run as on the laptop, from `/opt/kalaguna`: `scripts/load-test.sh steady`, `scripts/drill.sh slow-upstream`. Their results are written under `/opt/kalaguna`. Copy out the ones to keep before destroying, for example by printing them in the session.
+Each runs through Systems Manager ([scripts/aws-run.sh](../../scripts/aws-run.sh)), so the cluster needs no open port. With no environment running, there is nothing to deliver to, and the run says so and succeeds.
 
-**From the laptop:**
+## Using it
 
-- The API: `curl "$(terraform output -raw api_url)"`, or open it in a browser. `http://<public IP>/` redirects to the list of districts.
-- The portal, Grafana and Argo: run each command from `terraform output port_forwards` in its own terminal. Then open the same addresses as on the laptop: http://openchoreo.localhost:8080, http://grafana.openchoreo.localhost:11080 and http://localhost:10081.
+These need the AWS CLI with the **Session Manager plugin** on the laptop, signed in with short-lived credentials (`aws login --profile <profile>`, then `export AWS_PROFILE=<profile>`). Stop the local cluster first (`k3d cluster stop openchoreo`): port forwarding uses the same local ports.
+
+- **The API:** the address in the run's summary, in a browser or with `curl`. `http://<public IP>/` redirects to the list of districts.
+- **Commands on the instance**, without opening a shell: `echo 'kubectl get pods -A' | scripts/aws-run.sh`.
+- **A shell:** `aws ssm start-session --region ap-south-1 --target <instance ID>`, then `sudo -i`. The instance ID is on the EC2 console, or `terraform output -raw instance_id` after a laptop init (below).
+- **The portal, Grafana and Argo:** port forwards, one terminal each, for ports `8080`, `11080` and `10081`:
+  ```bash
+  aws ssm start-session --region ap-south-1 --target <instance ID> \
+    --document-name AWS-StartPortForwardingSession --parameters "portNumber=8080,localPortNumber=8080"
+  ```
+  Then open the same addresses as on the laptop: http://openchoreo.localhost:8080, http://grafana.openchoreo.localhost:11080 and http://localhost:10081.
+- **Discord alerts:** setup skips the webhook, because it has no terminal. Set it in a shell on the instance with the command in the [runbook](../../docs/runbook.md#setting-the-discord-webhook), then run `cd /opt/kalaguna && scripts/test-alert.sh`.
+- **Grafana's password:** `kubectl get secret grafana-admin -n grafana -o jsonpath='{.data.admin-password}' | base64 -d; echo`, on the instance.
+- **Load tests and drills** run as on the laptop, from `/opt/kalaguna`. Their results are written there; copy out the ones to keep before destroying.
 
 What to capture is the proof checklist in section 12 of [PROJECT_PLAN.md](../../PROJECT_PLAN.md#12-aws-proof-deployment).
 
-## Ending it
+## Running Terraform from a laptop
+
+The same Terraform runs from a laptop, against the same state, with your own short-lived credentials:
 
 ```bash
+terraform init -backend-config="bucket=kalaguna-tfstate-<account ID>"
+terraform plan -out=kalaguna.tfplan
+terraform apply kalaguna.tfplan
 terraform destroy
 ```
 
-A day later, check Cost Explorer filtered on `Project=kalaguna`.
+In Windows PowerShell, put quotes around options that contain a dot or an `=` sign: `"-out=kalaguna.tfplan"`, `"-backend-config=bucket=..."`. Otherwise PowerShell splits them, and Terraform reports `Too many command line arguments`.
 
 ## Variables
 
 | Variable | Default | Notes |
 |---|---|---|
 | `region` | `ap-south-1` | |
-| `instance_type` | `t3a.xlarge` | 4 vCPUs and 16 GiB |
+| `instance_type` | `t3a.xlarge` | 4 vCPUs and 16 GiB. The deploy role allows only `t3a.xlarge` and `t3.xlarge` |
 | `root_volume_gb` | `50` | 30 to 100 |
 | `lifetime_hours` | `8` | 1 to 8; hours after first boot before the instance terminates itself |
 | `repo_url` | this repository | Must be public |
-| `git_ref` | `develop` | Branch or tag to set up from |
+| `git_ref` | `develop` | Branch or tag to set up from. The workflow passes the branch it was started from |
 | `api_allowed_cidrs` | `["0.0.0.0/0"]` | Who can reach port 80. Narrow it, for example to your own address as `x.x.x.x/32`, to test before opening it up |
 
 Set them with `-var`, for example `terraform apply -var git_ref=v1.0.0`. `*.tfvars` files are ignored by Git.
-
-State is local (`terraform.tfstate`, also ignored by Git). It is only needed until `terraform destroy`.
