@@ -775,7 +775,8 @@
             "thresholdsStyle": {
               "mode": "dashed"
             },
-            "barAlignment": 0
+            "barAlignment": 0,
+            "axisSoftMax": 0.01
           },
           "color": {
             "mode": "palette-classic"
@@ -999,7 +1000,8 @@
             "thresholdsStyle": {
               "mode": "dashed"
             },
-            "barAlignment": 0
+            "barAlignment": 0,
+            "axisSoftMax": 0.01
           },
           "color": {
             "mode": "palette-classic"
