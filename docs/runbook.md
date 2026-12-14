@@ -40,7 +40,7 @@ More than 7.2% of API requests are failing with a 5xx, over the last hour and st
 1. **Which requests fail?** On the service overview, *Responses per second by status class* shows whether the 5xx share is steady or rising, and *Requests per second by route* shows which route carries it.
 2. **Is it the upstream?** forecast-api answers 503 when Open-Meteo fails and there is no cached data, or only data older than the stale limit. On the upstream dashboard, check *Upstream calls per second by outcome*, the circuit breaker, and *Cache lookups and stale responses*. In staging, the upstream is Toxiproxy in front of a stub: check that no toxic was left on from a drill (see [Toxiproxy](#toxiproxy-in-staging)).
 3. **Is it a new release?** Compare when the errors started with the last promotion: `kubectl get releasebinding forecast-api-<environment> -o jsonpath='{.spec.releaseName}'`. If the errors started with it, [roll back](#rolling-back-a-release).
-4. **Are pods restarting?** The resources dashboard shows restarts and memory against the limit. An OOMKilled container shows in `kubectl get pod <pod> -o jsonpath='{.status.containerStatuses[0].lastState}'`.
+4. **Are pods restarting?** The resources dashboard shows restarts and memory against the limit. An OOMKilled container shows in `kubectl get pod <pod> -o jsonpath='{.status.containerStatuses[0].lastState}'`. A restart also empties that pod's cache. If the upstream is failing at the same time, the restarted pod has no stale data to fall back on and answers 503 until the upstream recovers, while the other pod keeps serving stale data.
 
 The alert clears about 5 minutes after the errors stop.
 
@@ -122,18 +122,50 @@ A private size far above the working set means much of WSL is paged out. Closing
 
 - Wait for it to calm down before changing anything; deleting objects or starting a build adds load.
 - Pods left in `CrashLoopBackOff` afterwards can be restarted with `kubectl delete pod`.
-- If WSL stopped and came back, restart the cluster with `k3d cluster stop openchoreo` and `k3d cluster start openchoreo` (see [docs/day-1-test-run.md](day-1-test-run.md)).
+- If WSL stopped and came back, see the next section.
+
+## The cluster restarted on its own
+
+WSL stops Debian when no terminal or program is using it, so keep one open while the cluster should run (`wsl.exe -d Debian -- sleep infinity` works). When WSL starts again, Docker restarts the cluster's node container by itself, and two things break:
+
+- **`host.k3d.internal` is missing from the cluster's DNS.** k3d adds it only when k3d starts the cluster. Builds then fail with `lookup host.k3d.internal: no such host`, and images cannot be pulled from the cluster's registry.
+- **The node's log can end in NUL bytes,** from a write cut off by the stop. `k3d cluster start` reads that log to see when k3s is up, so it hangs at "Injecting records".
+
+The fix is to restart the cluster with k3d, after cleaning the log:
+
+```bash
+k3d cluster stop openchoreo
+f=$(docker inspect -f '{{.LogPath}}' k3d-openchoreo-server-0)
+sudo sh -c "tr -d '\000' < $f > $f.clean && cat $f.clean > $f && rm $f.clean"
+k3d cluster start openchoreo
+kubectl get configmap coredns -n kube-system -o jsonpath='{.data.NodeHosts}' | grep host.k3d.internal
+```
+
+Give the pods two to five minutes to become ready. The last command should print one line. On 2026-12-14 the log had 793 NUL bytes, and the clean start took 24 s.
+
+## Repairing a drifted setup
+
+If a Helm upgrade failed halfway, or a resource was changed by hand, run setup again:
+
+```bash
+scripts/setup.sh
+```
+
+It applies everything from the repository again and changes nothing that already matches. It never promotes a release on a re-run. To start again from nothing, `scripts/teardown.sh` deletes the cluster, after you type its name, and `scripts/setup.sh --install-openriti` builds everything again.
 
 ## Setting the Discord webhook
 
-Alerts go to Discord through OpenRiti's Alertmanager. The webhook URL is a secret and lives only in the Kubernetes Secret `kalaguna-discord-webhook`. To set or change it, run this and paste the URL when asked; it is not echoed or saved in the shell history:
+Alerts go to Discord through OpenRiti's Alertmanager. The webhook URL is a secret and lives only in the Kubernetes Secret `kalaguna-discord-webhook`. `scripts/setup.sh` asks for it when the Secret is missing. To set or change it by hand, run this and paste the URL when asked. It is not echoed, saved in the shell history, or shown in a process list:
 
 ```bash
 read -rs -p "Discord webhook URL: " url && echo &&
-kubectl create secret generic kalaguna-discord-webhook -n openchoreo-observability-plane \
-  --from-literal=url="$url" --dry-run=client -o yaml |
+printf '%s' "$url" |
+  kubectl create secret generic kalaguna-discord-webhook -n openchoreo-observability-plane \
+    --from-file=url=/dev/stdin --dry-run=client -o yaml |
   kubectl apply -f - && unset url
 ```
+
+To get a webhook URL in Discord: **Server Settings → Integrations → Webhooks → New Webhook**, pick the channel, then **Copy Webhook URL**. Anyone with the URL can post to that channel, so never put it in a file, a chat or a commit.
 
 Alertmanager picks up the change within about a minute. Then send a test.
 

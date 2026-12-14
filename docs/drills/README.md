@@ -29,12 +29,13 @@ All four drills were run on 2026-12-13 against release `forecast-api-5456f95d57`
 
 What the drills found, in order of importance:
 
-1. **The circuit breaker lets a burst of calls through at each reset, not one** ([slow upstream, finding 1](slow-upstream.md#finding-1-each-breaker-reset-lets-a-burst-of-calls-through-not-one)). While one trial call waits, about every other new lookup becomes another trial. Each one waits the full 7.4 s against a slow upstream. Proposed fixes:
-   - serve stale data at once with one background refresh
-   - stop retrying timeouts
+1. **The circuit breaker lets a burst of calls through at each reset, not one** ([slow upstream, finding 1](slow-upstream.md#finding-1-each-breaker-reset-lets-a-burst-of-calls-through-not-one)). While one trial call waits, about every other new lookup becomes another trial. Each one waits the full 7.4 s against a slow upstream.
+
+   **Fixed** in decision [0012](../decisions/0012-serve-stale-data-while-the-upstream-is-failing.md): stale data is served at once with one background refresh, and timeouts are not retried. In the clean part of the rerun, the share of slow requests fell from 11% to 1.3%, and the slowest from 7.4 s to 2.1 s ([after the fix](slow-upstream.md#after-the-fix)).
 2. **SLO alerts stay quiet while the cache covers an upstream outage** ([outage, findings](upstream-outage.md#findings)). That is correct for paging. With production's 6-hour stale limit, though, an outage could go unalerted for hours. An upstream warning alert is worth considering.
 3. **The breaker's 30-second reset also delays recovery** ([slow upstream, finding 2](slow-upstream.md#finding-2-a-503-after-the-upstream-had-recovered)). Requests can still fail for up to 30 s after the upstream is back, if their cached data runs out in that time.
 4. **Low traffic changes alert order.** Staging only gets traffic during tests, so the ticket alert came before the page. Production, with steady traffic, would page first.
+5. **A pod that restarts during an upstream problem has no cache to fall back on.** The cache lives in each pod's memory. In the first rerun after the fix, a laptop stall restarted a staging pod as the slow upstream began, and it answered 503 until the delay ended. That set off a real page in Discord. A shared cache would survive restarts; for now it is a known limit ([architecture](../architecture.md#known-limits)).
 
 ## How a drill runs
 
