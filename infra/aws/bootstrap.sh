@@ -130,6 +130,10 @@ server {
         limit_req zone=kalaguna_api burst=40 nodelay;
         limit_req_status 429;
         proxy_pass http://127.0.0.1:19080;
+        # nginx speaks HTTP/1.0 to upstreams by default, which OpenRiti's
+        # gateway (Envoy) refuses with "426 Upgrade Required".
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
         proxy_set_header Host production-default.openchoreoapis.localhost;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_read_timeout 30s;
