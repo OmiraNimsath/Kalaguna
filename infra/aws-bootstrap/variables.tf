@@ -15,6 +15,12 @@ variable "github_repository" {
   }
 }
 
+variable "github_owner_id" {
+  description = "The repository owner's numeric ID (gh api users/OWNER --jq .id)."
+  type        = number
+  default     = 176001150
+}
+
 variable "github_repository_id" {
   description = "The repository's numeric ID (gh api repos/OWNER/NAME --jq .id). Unlike the name, it can never be reused by another repository."
   type        = number

@@ -14,10 +14,11 @@ It is applied once, by hand, from a laptop. It changes rarely after that.
 | Role `kalaguna-github-deploy` | Creates and destroys the proof, and promotes to production. Only jobs in the protected `aws` environment, from `develop` or `main` |
 | Role `kalaguna-github-deliver` | Runs builds and promotions to staging on the proof instance, through Systems Manager. Only pushes to `develop` and runs started from it |
 
-Every role checks three things in the token:
+Every role checks two things in the token:
 - the audience (`sts.amazonaws.com`)
-- the job's subject: repository plus pull request, branch or environment
-- the repository's numeric ID. A repository created later under the same name gets nothing
+- the job's subject: the repository, then the pull request, branch or environment. This repository uses GitHub's **immutable subject**, which writes the owner's and repository's numeric IDs next to their names: `repo:OmiraNimsath@176001150/Kalaguna@1491829543:...`. A repository created later under the same name has other IDs, so it gets nothing. `gh api repos/OWNER/NAME/actions/oidc/customization/sub` shows the prefix GitHub uses
+
+The deploy role also checks the token's branch (`ref`): `develop` or `main` only.
 
 The **deploy** role is the only one that can change anything, and it has guards:
 - EC2 actions only in the proof's region
@@ -25,7 +26,7 @@ The **deploy** role is the only one that can change anything, and it has guards:
 - only `t3a.xlarge` and `t3.xlarge` can be launched
 - in IAM, only the proof's own role and instance profile. That role can only ever be given `AmazonSSMManagedInstanceCore`, so the deploy role cannot give itself more rights by passing a stronger role to an instance
 
-IAM Access Analyzer found no errors or security warnings in these policies. One warning is left on purpose: the plan role trusts pull requests from any branch of this repository. It is read-only, pull requests from forks get no token at all, and it lets every infrastructure change show its plan before merging.
+IAM Access Analyzer finds no errors in these policies. Its one warning is left on purpose: the plan role trusts pull requests from any branch of this repository. It is read-only, pull requests from forks get no token at all, and it lets every infrastructure change show its plan before merging.
 
 ## Applying it
 

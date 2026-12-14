@@ -19,11 +19,18 @@
 locals {
   oidc_host = "token.actions.githubusercontent.com"
 
-  # The token's subject ("sub") claim, for each kind of job.
-  subject_pull_request = "repo:${var.github_repository}:pull_request"
-  subject_develop      = "repo:${var.github_repository}:ref:refs/heads/develop"
-  subject_main         = "repo:${var.github_repository}:ref:refs/heads/main"
-  subject_environment  = "repo:${var.github_repository}:environment:${var.github_environment}"
+  # The token's subject ("sub") claim, for each kind of job. The repository
+  # uses GitHub's immutable subject (use_immutable_subject in
+  # gh api repos/OWNER/NAME/actions/oidc/customization/sub), which writes the
+  # owner's and repository's numeric IDs next to their names. A repository
+  # created later under the same name has other IDs, so it gets nothing.
+  github_owner         = split("/", var.github_repository)[0]
+  github_name          = split("/", var.github_repository)[1]
+  subject_prefix       = "repo:${local.github_owner}@${var.github_owner_id}/${local.github_name}@${var.github_repository_id}"
+  subject_pull_request = "${local.subject_prefix}:pull_request"
+  subject_develop      = "${local.subject_prefix}:ref:refs/heads/develop"
+  subject_main         = "${local.subject_prefix}:ref:refs/heads/main"
+  subject_environment  = "${local.subject_prefix}:environment:${var.github_environment}"
 
   # refs: the branches a job must run from, when the subject does not say.
   # An environment's subject names the environment but not the branch, so
@@ -97,14 +104,6 @@ data "aws_iam_policy_document" "trust" {
       test     = "StringEquals"
       variable = "${local.oidc_host}:sub"
       values   = each.value.subjects
-    }
-
-    # The subject names the repository by name. Its numeric ID also has to
-    # match, so a repository created later under the same name gets nothing.
-    condition {
-      test     = "StringEquals"
-      variable = "${local.oidc_host}:repository_id"
-      values   = [tostring(var.github_repository_id)]
     }
 
     dynamic "condition" {
