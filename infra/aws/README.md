@@ -75,6 +75,8 @@ These need the AWS CLI with the **Session Manager plugin** on the laptop, signed
     --document-name AWS-StartPortForwardingSession --parameters "portNumber=8080,localPortNumber=8080"
   ```
   Then open the same addresses as on the laptop: http://openchoreo.localhost:8080, http://grafana.openchoreo.localhost:11080 and http://localhost:10081.
+
+  On Windows, Hyper-V or WSL can reserve a block of ports that includes 8080 (`netsh interface ipv4 show excludedportrange protocol=tcp`), and the forward then never opens. Either restart the service that holds the reservation, in an administrator PowerShell (`net stop winnat`, then `net start winnat`), or forward to a free local port such as 18080 and use it as the browser's HTTP proxy. With the proxy, the portal and its login page still see `:8080`, which their redirects need.
 - **Discord alerts:** setup skips the webhook, because it has no terminal. Set it in a shell on the instance with the command in the [runbook](../../docs/runbook.md#setting-the-discord-webhook), then run `cd /opt/kalaguna && scripts/test-alert.sh`.
 - **Grafana's password:** `kubectl get secret grafana-admin -n grafana -o jsonpath='{.data.admin-password}' | base64 -d; echo`, on the instance.
 - **Load tests and drills** run as on the laptop, from `/opt/kalaguna`. Their results are written there; copy out the ones to keep before destroying.
