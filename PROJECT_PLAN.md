@@ -2,7 +2,7 @@
 
 Kalaguna is a weather API for Sri Lanka's 25 districts. It runs on OpenRiti on Kubernetes, with SLOs, dashboards and alerts in Prometheus and Grafana.
 
-**Status:** local development finished on 14 December 2026. The service, platform setup, monitoring, alerts, load tests, failure drills, setup scripts and documents are built and measured. What happened is in [README.md](README.md), [docs/](docs/README.md) and [load/](load/README.md). Still to do: the AWS proof evening (section 12), the `v1.0.0` release, the blog post and the video.
+**Status:** local development finished on 14 December 2026. The service, platform setup, monitoring, alerts, load tests, failure drills, setup scripts and documents are built and measured. What happened is in [README.md](README.md), [docs/](docs/README.md) and [load/](load/README.md). Still to do: the AWS proof evening (section 12; its Terraform is written, in [infra/aws/](infra/aws/README.md), but not run yet), the `v1.0.0` release, the blog post and the video.
 
 This file is the plan as written, with changes marked where results overturned it. Notably, decision 0012 changed the retries, and the WSL memory limit went down, not up.
 

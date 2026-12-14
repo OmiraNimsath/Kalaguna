@@ -138,5 +138,5 @@ Staging never calls Open-Meteo. Its `Config.toml` points `forecast-api` at Toxip
 
 - **The cache is per pod and in memory.** A pod that restarts during an upstream problem has no stale data to fall back on, and returns 503 until the upstream recovers. The [slow upstream drill rerun](drills/results/2026-12-13T2104Z-slow-upstream.md) saw exactly this when a laptop stall restarted a pod. A shared cache, such as Redis, would survive restarts, at the cost of another component to run.
 - **One node.** k3d runs everything on one machine, so two replicas protect against a pod failing, not the machine. On a laptop, Windows paging out WSL's memory stalls the whole cluster ([runbook](runbook.md#cluster-under-stress)).
-- **`.localhost` addresses.** They work only on the machine running the cluster. The AWS proof needs a real host name for the API.
+- **`.localhost` addresses.** They work only on the machine running the cluster. On the AWS proof, nginx on port 80 adds production's host name, so the API answers on the instance's public address ([decision 0014](decisions/0014-public-api-through-nginx-on-port-80.md)).
 - **Staging only has traffic during tests,** so its 30-minute and 6-hour alert windows hold little more than the tests themselves. That makes the ticket alert fire earlier than it would with steady traffic.

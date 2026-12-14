@@ -41,3 +41,4 @@ The decisions made during planning are listed in section 17 of [PROJECT_PLAN.md]
 | [0011](0011-drill-tools-as-openriti-components.md) | The stub and Toxiproxy run as OpenRiti components | 2026-12-13 |
 | [0012](0012-serve-stale-data-while-the-upstream-is-failing.md) | Serve stale data at once while the upstream is failing, and never retry a timeout | 2026-12-14 |
 | [0013](0013-one-setup-script-on-top-of-openriti-s-installer.md) | One setup script, on top of OpenRiti's own installer | 2026-12-14 |
+| [0014](0014-public-api-through-nginx-on-port-80.md) | On AWS, nginx on port 80 makes production, and only production, public | 2026-12-14 |
