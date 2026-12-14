@@ -32,6 +32,20 @@ export DEBIAN_FRONTEND=noninteractive
 
 step() { printf '\n==> %s\n' "$*"; }
 
+# If anything stops the script early (set -e), say so in the log. GitHub
+# Actions waits for a FINISHED or FAILED line; without one it would wait
+# its full 85 minutes. The same trap removes the download folder.
+tmp=""
+reported=false
+on_exit() {
+  local code=$?
+  [ -n "$tmp" ] && rm -rf "$tmp"
+  if [ "$reported" != true ]; then
+    step "KALAGUNA SETUP FAILED $(date -u +%Y-%m-%dT%H:%M:%SZ): bootstrap.sh stopped early with exit code $code. See above."
+  fi
+}
+trap on_exit EXIT
+
 # Ubuntu's own updates can hold the package locks for a while after boot,
 # so apt-get waits for them and tries again instead of failing.
 apt_get() {
@@ -64,7 +78,6 @@ docker version --format 'Docker Engine {{.Server.Version}}'
 # --- 2. Tools ----------------------------------------------------------------
 step "Installing k3d $K3D_VERSION, kubectl $KUBECTL_VERSION, Helm $HELM_VERSION and k6 $K6_VERSION"
 tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 
 base="https://github.com/k3d-io/k3d/releases/download/v${K3D_VERSION}"
@@ -94,10 +107,13 @@ tar xzf "$name.tar.gz" "$name/k6"
 install "$name/k6" /usr/local/bin/k6
 
 cd /
-k3d version | head -1
-kubectl version --client | head -1
+# sed -n 1p, not head -1: head stops reading after one line, and a tool
+# that then writes a second line gets "broken pipe", which set -e and
+# pipefail turn into the end of the script.
+k3d version | sed -n 1p
+kubectl version --client | sed -n 1p
 helm version --short
-k6 version | head -1
+k6 version | sed -n 1p
 
 # --- 3. Kernel settings ------------------------------------------------------
 step "Raising the inotify instance limit to 512"
@@ -160,6 +176,7 @@ scripts/setup.sh --install-openriti </dev/null || status=$?
 code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 http://127.0.0.1/forecast-api-api/districts || true)"
 step "Public API through nginx: HTTP $code"
 
+reported=true
 if [ "$status" -eq 0 ] && [ "$code" = 200 ]; then
   step "KALAGUNA SETUP FINISHED $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 else
