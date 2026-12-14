@@ -298,6 +298,14 @@
               {
                 "color": "#0aac23",
                 "value": null
+              },
+              {
+                "color": "#fbb315",
+                "value": 1
+              },
+              {
+                "color": "#dc3c3d",
+                "value": 2
               }
             ]
           },
@@ -911,6 +919,14 @@
               {
                 "color": "#0aac23",
                 "value": null
+              },
+              {
+                "color": "#fbb315",
+                "value": 1
+              },
+              {
+                "color": "#dc3c3d",
+                "value": 2
               }
             ]
           },
