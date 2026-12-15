@@ -47,3 +47,13 @@ All against staging, image `v1-f9ab77a3` (release `forecast-api-5456f95d57`), tw
 - forecast-api returned no 5xx
 
 The single failed request in the spike was not a 5xx from forecast-api (it counted none); k6 saw it fail between the client and the service.
+
+### On AWS
+
+One steady run on the AWS instance (`t3a.xlarge`), release `forecast-api-9d7fb9f4d`, image `v1-3ee3becb`, two pods.
+
+| Run (UTC) | Test | Requests | Failed | p95 | Slowest | Thresholds |
+|---|---|---|---|---|---|---|
+| [2026-12-15 00:12](results/2026-12-15T0012Z-v1-3ee3becb-steady.json) | steady | 17,933 at 19.9/s | 134 (0.75%) | 8 ms | 15 s | **failed** |
+
+**This run failed, and the cause is not known.** In its first minute one staging pod stopped answering its liveness probe, and Kubernetes killed and restarted it (exit code 137). k6 needed up to 116 concurrent users in the first 30 seconds, then fell back to normal, so requests were stuck waiting during that time. The slowest took 15 seconds. The killed container's log holds only its two startup lines. The service's own 5xx rate stayed at zero, because requests that never got an answer from a pod are not counted there.
