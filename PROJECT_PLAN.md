@@ -2,7 +2,7 @@
 
 Kalaguna is a weather API for Sri Lanka's 25 districts. It runs on OpenRiti on Kubernetes, with SLOs, dashboards and alerts in Prometheus and Grafana.
 
-**Status:** local development finished on 14 December 2026. The service, platform setup, monitoring, alerts, load tests, failure drills, setup scripts and documents are built and measured. What happened is in [README.md](README.md), [docs/](docs/README.md) and [load/](load/README.md). Still to do: the AWS proof evening (section 12; its Terraform and the GitHub Actions pipeline that deploys it are written, in [infra/aws/](infra/aws/README.md), but not run yet), the `v1.0.0` release, the blog post and the video.
+**Status:** `v1.0.0`, 15 December 2026. Local development finished on 14 December, and the AWS proof ran on 15 December, deployed by GitHub Actions and destroyed afterwards. What happened, including what failed on AWS, is in [README.md](README.md), [docs/](docs/README.md) and [load/](load/README.md). Still to do: the blog post.
 
 This file is the plan as written, with changes marked where results overturned it. Notably, decision 0012 changed the retries, and the WSL memory limit went down, not up.
 
@@ -368,14 +368,14 @@ Budget cap: **$5**. With the 8-hour self-destruct, the worst case is about $1.80
 
 ### Proof checklist
 
-- [ ] EC2 console with the instance running (account ID blurred)
-- [ ] `kubectl get nodes -o wide` showing the EC2 machine as the node
-- [ ] OpenRiti portal: `forecast-api` in production
-- [ ] The public API answering (`curl` and a browser)
-- [ ] Grafana dashboards with k6 traffic
-- [ ] A drill: dashboards reacting, the Discord alert firing, then resolving
-- [ ] The demo video recorded during this window
-- [ ] `terraform destroy` output
+- [ ] EC2 console with the instance running (account ID blurred). *Not captured.*
+- [x] `kubectl get nodes -o wide` showing the EC2 machine as the node
+- [x] OpenRiti portal: `forecast-api` in production
+- [x] The public API answering (`curl` and a browser)
+- [x] Grafana dashboards with k6 traffic. *The load test itself failed its threshold.*
+- [ ] A drill: dashboards reacting, the Discord alert firing, then resolving. *Dashboards and the ticket alert, yes; the resolve was not captured, and no page fired.*
+- [x] The demo video recorded during this window. *A silent, captioned video built from captures.*
+- [x] `terraform destroy` output, in the workflow run
 - [ ] Cost Explorer a day later, showing the actual cost
 
 ## 13. Write-up

@@ -2,7 +2,7 @@
 
 A weather API for Sri Lanka's 25 districts, written in Ballerina and run on [OpenRiti](https://openriti.dev) on Kubernetes. OpenRiti builds it and promotes it from development to staging to production. Prometheus and Grafana add what OpenRiti's portal does not show: request rates, errors and response times, two SLOs, and burn-rate alerts to Discord. k6 load tests and failure drills check that all of it works when it matters.
 
-> **Status:** local development is finished; everything below was built and measured on a laptop (k3d in WSL2). Still to do: one evening on AWS EC2 to repeat it on a clean machine, deployed by GitHub Actions (the Terraform and the pipeline are written, in [infra/aws/](infra/aws/README.md), but not run yet), the `v1.0.0` release, a blog post and a demo video.
+> **Status:** `v1.0.0`. Built and measured on a laptop (k3d in WSL2), then deployed to a single AWS EC2 instance by GitHub Actions, tested there and destroyed. Nothing is running on AWS now. Still to do: the blog post.
 
 ## Why
 
@@ -20,7 +20,7 @@ Kalaguna runs one real service on OpenRiti the way a platform team would, and ad
 | Alertmanager (OpenRiti's own) | Sends multi-window burn-rate alerts to Discord, each linked to its runbook section |
 | Grafana | Four dashboards kept as code: service overview, SLOs, upstream, resources |
 | k6, Toxiproxy and a stub | Load tests and failure drills in staging, which never calls the real Open-Meteo |
-| GitHub Actions | `bal test`, promtool rule tests, kubeconform with OpenRiti's schemas, dashboard checks, `k6 inspect`, ShellCheck, actionlint and `terraform validate` on every pull request. A second pipeline, written but not run yet, deploys and destroys the AWS environment and delivers new versions to it, signing in with OIDC instead of stored keys |
+| GitHub Actions | `bal test`, promtool rule tests, kubeconform with OpenRiti's schemas, dashboard checks, `k6 inspect`, ShellCheck, actionlint and `terraform validate` on every pull request. A second pipeline deploys and destroys the AWS environment, signing in with OIDC instead of stored keys, after manual approval. Its delivery workflow, which builds and promotes new versions there, has not been run yet |
 
 [docs/architecture.md](docs/architecture.md) shows how the pieces connect, and follows a request, a deploy, a metric and an alert through them.
 
@@ -60,7 +60,15 @@ Each drill's expected result was committed before it ran ([docs/drills/](docs/dr
 | Upstream outage (8 min) | No errors for 3 minutes while the cache lasted, then about 85% 503s. Ticket alert after about 5 m 50 s, page after about 7 m 30 s |
 | Recovery | Last 503 23 s after the upstream came back. Page resolved after 5 minutes, ticket after 30 |
 | Pod loss | No failed request; the replacement pod was ready in 11 s |
-| Slow upstream, after the fix | Measured only in a 2-minute window between laptop stalls. 1.3% of requests were slower than 500 ms (11% before the fix), and the slowest took 2.1 s (7.4 s before). It will be repeated on AWS |
+| Slow upstream, after the fix | Measured only in a 2-minute window between laptop stalls. 1.3% of requests were slower than 500 ms (11% before the fix), and the slowest took 2.1 s (7.4 s before). It was not repeated on AWS |
+
+### On AWS (one `t3a.xlarge`, 2026-12-15)
+
+| Test | What happened |
+|---|---|
+| Deploy from GitHub Actions | The first run found four bugs, since fixed. The next fresh deploy passed, taking 24 minutes |
+| Steady load, 20/s for 15 min | **Failed its threshold:** 134 of 17,933 requests (0.75%), after a staging pod stalled in the first minute and was restarted. The cause is not known ([details](load/README.md#on-aws)) |
+| Upstream outage (8 min) | No errors for about 3 m 30 s, then 503s. Ticket alert after about 8 minutes. No page, because the load test just before kept the 1-hour burn rate under the threshold ([details](docs/drills/README.md#results-on-aws-2026-12-15)) |
 
 **The fix.** The slow upstream drill showed two problems. A lookup with stale data still waited for the upstream before using it. And Ballerina's circuit breaker let a burst of trial calls through after each reset. Now:
 - while the upstream is failing, stale data is returned at once and refreshed in the background

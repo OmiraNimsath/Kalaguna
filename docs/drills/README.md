@@ -37,6 +37,18 @@ What the drills found, in order of importance:
 4. **Low traffic changes alert order.** Staging only gets traffic during tests, so the ticket alert came before the page. Production, with steady traffic, would page first.
 5. **A pod that restarts during an upstream problem has no cache to fall back on.** The cache lives in each pod's memory. In the first rerun after the fix, a laptop stall restarted a staging pod as the slow upstream began, and it answered 503 until the delay ended. That set off a real page in Discord. A shared cache would survive restarts; for now it is a known limit ([architecture](../architecture.md#known-limits)).
 
+## Results on AWS, 2026-12-15
+
+Only the outage drill (with its recovery half) was run on the AWS instance, against release `forecast-api-9d7fb9f4d`. No container restarted during it. The timeline is in [results/2026-12-15T0027Z-outage.md](results/2026-12-15T0027Z-outage.md). The slow upstream and pod loss drills were not run there.
+
+| Requests | Failed | What happened |
+|---|---|---|
+| 7,501 | 992 (13.2%) | No errors for about 3 minutes 30 seconds after the cut. Then the cache ran out and requests got 503. Ticket alert after about 8 minutes. **No page alert.** 503s stopped within 20 seconds of the upstream returning |
+
+**Why no page alert.** A 15-minute load test had finished just before the drill. Its successful requests were still inside the 1-hour window, so the 1-hour burn rate peaked at about 9, below the page threshold of 14.4. The rule worked as written. It does mean that an outage soon after heavy traffic pages late or not at all, while the 5-minute burn rate was above 140.
+
+The ticket alert was still firing when the record ended, 13 minutes after the upstream returned.
+
 ## How a drill runs
 
 ```bash
