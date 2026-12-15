@@ -1,0 +1,21 @@
+# Extra Helm values for OpenRiti's logging module, release
+# "observability-logs-opensearch" (chart observability-logs-opensearch 0.7.0,
+# namespace openchoreo-observability-plane).
+#
+# The chart reserves a whole CPU for OpenSearch. On the AWS proof's
+# 4-vCPU instance, the pods' CPU requests then reached 95% of the node, and
+# production's second forecast-api pod stayed Pending with "Insufficient cpu"
+# until setup gave up. OpenSearch holds OpenRiti's logs; Kalaguna's
+# monitoring runs on Prometheus. It now reserves 250m, and as before has no
+# CPU limit, so it can still use more when the node has it.
+#
+# Apply on top of the values OpenRiti's install set:
+#   helm upgrade observability-logs-opensearch \
+#     oci://ghcr.io/openchoreo/helm-charts/observability-logs-opensearch \
+#     --version 0.7.0 -n openchoreo-observability-plane \
+#     --reuse-values -f values-logs-opensearch.yaml
+openSearch:
+  resources:
+    requests:
+      cpu: 250m
+      memory: 100Mi

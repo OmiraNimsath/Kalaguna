@@ -1,0 +1,63 @@
+# Toxiproxy for staging's failure drills. forecast-api in staging calls
+# http://toxiproxy:8666, which forwards to the Open-Meteo stub. Drills add
+# "toxics" through the admin API on port 8474 to make that connection slow
+# or cut it off; see README.md.
+#
+# It runs as an OpenRiti component with a prebuilt image. Both ports have
+# project visibility: reachable from inside the environment, never from
+# outside the cluster.
+apiVersion: openchoreo.dev/v1alpha1
+kind: Component
+metadata:
+  name: toxiproxy
+  namespace: default
+  annotations:
+    openchoreo.dev/display-name: toxiproxy
+    openchoreo.dev/description: Sits between forecast-api and the Open-Meteo stub in staging, to inject latency and outages
+spec:
+  owner:
+    projectName: kalaguna
+  componentType:
+    kind: ClusterComponentType
+    name: deployment/service
+  autoDeploy: true
+---
+apiVersion: openchoreo.dev/v1alpha1
+kind: Workload
+metadata:
+  name: toxiproxy
+  namespace: default
+spec:
+  owner:
+    projectName: kalaguna
+    componentName: toxiproxy
+  container:
+    image: ghcr.io/shopify/toxiproxy:2.13.0
+    args:
+      - -host=0.0.0.0
+      - -config=/etc/toxiproxy/toxiproxy.json
+    files:
+      - key: toxiproxy.json
+        mountPath: /etc/toxiproxy
+        value: |
+          [
+            {
+              "name": "open-meteo",
+              "listen": "0.0.0.0:8666",
+              "upstream": "open-meteo-stub:8080",
+              "enabled": true
+            }
+          ]
+  endpoints:
+    # What forecast-api calls instead of Open-Meteo.
+    proxy:
+      port: 8666
+      type: HTTP
+      visibility:
+        - project
+    # Toxiproxy's API, used by the drills to add and remove toxics.
+    admin:
+      port: 8474
+      type: HTTP
+      visibility:
+        - project

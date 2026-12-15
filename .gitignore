@@ -36,3 +36,7 @@ kubeconfig*
 *.swp
 .DS_Store
 Thumbs.db
+
+# Plain rule files that CI and scripts/test-rules.sh extract from the
+# PrometheusRules for promtool
+platform/prometheus/tests/*.rules.yaml

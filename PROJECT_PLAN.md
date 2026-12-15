@@ -2,9 +2,12 @@
 
 Kalaguna is a weather API for Sri Lanka's 25 districts. It runs on OpenRiti on Kubernetes, with SLOs, dashboards and alerts in Prometheus and Grafana.
 
-**Status:** planning. Nothing is built yet, so everything below is a plan, not a result.
+**Status:** `v1.0.0`, 15 December 2026. Local development finished on 14 December, and the AWS proof ran on 15 December, deployed by GitHub Actions and destroyed afterwards. What happened, including what failed on AWS, is in [README.md](README.md), [docs/](docs/README.md) and [load/](load/README.md). Still to do: the blog post.
+
+This file is the plan as written, with changes marked where results overturned it. Notably, decision 0012 changed the retries, and the WSL memory limit went down, not up.
+
 **Author:** Omira Kularatne
-**Last updated:** 11 December 2026
+**Last updated:** 14 December 2026
 
 ---
 
@@ -122,8 +125,9 @@ Each district uses the coordinates of its main town, stored in one data file in 
 ### Resilience
 
 - Upstream timeout: 2 seconds.
-- Retries: up to 2, with backoff, only on timeouts and 5xx responses.
-- Circuit breaker: opens when most recent upstream calls fail, so the API stops waiting on a dead dependency and answers from the cache straight away. It tries again after a reset time. The exact values are tuned during week 2.
+- Retries: up to 2, with backoff, only on 5xx responses and connections that could not be made. A timeout is never retried. (Changed after the slow upstream drill; the original plan also retried timeouts. See decision [0012](docs/decisions/0012-serve-stale-data-while-the-upstream-is-failing.md).)
+- While the last upstream call has failed, a lookup with stale data gets it at once, and the upstream is tried in the background, one refresh per district at a time.
+- Circuit breaker: opens when more than half of the upstream calls in the last 30 s failed (with at least 3 calls), so the API stops waiting on a dead dependency and answers from the cache straight away. It tries again after 30 s.
 
 ### Errors
 
@@ -176,11 +180,18 @@ OpenRiti's docs don't cover Windows or WSL, and they warn that Docker Desktop ma
 
   ```ini
   [wsl2]
-  memory=10GB
-  processors=8
+  memory=9GB
+  processors=14
   ```
 
-If this needs steps the OpenRiti docs don't have, write them up as a docs contribution to OpenRiti.
+*Changed during the project.* The plan said 10 GB and 8 processors. At 10 GB, Windows on this 15.4 GB laptop ran short of memory, paged out WSL's memory and stalled the whole cluster. That was the cause of every restart storm. 9 GB leaves Windows enough, as long as large Windows programs are kept in check. The [runbook](docs/runbook.md#cluster-under-stress) has the signs and checks.
+
+Also needed, and not in OpenRiti's docs:
+- an inotify instance limit of 512
+- a WSL session kept open, or WSL stops the cluster
+- restarting only with k3d, after cleaning the node's log if WSL stopped on its own
+
+They are in [docs/day-1-test-run.md](docs/day-1-test-run.md) and the [runbook](docs/runbook.md#the-cluster-restarted-on-its-own). They are worth contributing to OpenRiti's docs.
 
 ## 7. Monitoring: Prometheus and Grafana
 
@@ -257,6 +268,8 @@ Each drill has an expected result written down before it runs, and what actually
   - Kubernetes manifests: `kubeconform`
   - Grafana dashboards: JSON validity
   - Terraform: `terraform fmt -check`, `terraform validate`
+  - Shell scripts and workflows: ShellCheck, actionlint
+- **GitHub Actions** also deploys and destroys the AWS proof, and delivers new versions to it, signing in to AWS with OIDC (decision 0015). The laptop cluster cannot be reached from GitHub, so builds there are started by hand.
   - k6 scripts: `k6 inspect`
 - **Stretch:** a manual end-to-end workflow that installs OpenRiti with k3d on a GitHub-hosted runner, deploys the service, runs a smoke test and a short k6 run.
 
@@ -290,29 +303,34 @@ Kalaguna/
 │   └── drills/                Toxiproxy and stub manifests
 ├── load/                      k6 scripts
 ├── infra/aws/                 Terraform for the proof deployment
+├── infra/aws-bootstrap/       one-time AWS setup for the pipeline (state bucket, OIDC, roles)
 ├── scripts/                   setup.sh, teardown.sh, drill helpers
 ├── docs/
 │   ├── architecture.md
 │   ├── runbook.md             what to do when each alert fires
 │   ├── decisions/             architecture decision records
 │   └── drills/                drill plans and results
-├── .github/workflows/         ci.yml, e2e.yml (stretch)
+├── .github/workflows/         ci.yml; aws.yml and aws-delivery.yml for the AWS proof
 ├── PROJECT_PLAN.md            this file
 ├── README.md
 └── LICENSE                    Apache 2.0
 ```
 
-## 11. Local setup (planned)
+## 11. Local setup
 
 1. Set the WSL memory limit (section 6) and restart WSL.
-2. In WSL Debian, install Docker Engine, k3d, kubectl, Helm, Ballerina, k6 and Terraform.
-3. Install OpenRiti v1.3.4 on k3d with the build and observability planes.
-4. Run `scripts/setup.sh`, which:
-   - creates the OpenRiti project and component
-   - installs Grafana, its dashboards and alerting
-   - installs Toxiproxy and the stub in staging
-   - prints the portal, Grafana and API URLs
-5. `scripts/teardown.sh` deletes the k3d cluster.
+2. In WSL Debian, install Docker Engine, k3d, kubectl, Helm and jq; Ballerina and k6 to run the tests; Terraform for the AWS proof.
+3. Run `scripts/setup.sh --install-openriti`, which:
+   - installs OpenRiti v1.3.4 on k3d with the build and observability planes, using OpenRiti's own installer, pinned and checksum-verified
+   - applies Kalaguna's changes to OpenRiti's install (resource fixes, Prometheus retention, the build cache)
+   - creates the OpenRiti project and component, and builds `forecast-api` once
+   - adds the ServiceMonitor, SLO rules, alerts and the Discord route, asking for the webhook URL without echoing it
+   - installs Grafana and its dashboards
+   - deploys Toxiproxy and the stub to staging, and promotes `forecast-api` to staging and production
+   - checks every environment answers, and prints the portal, Grafana and API URLs
+4. `scripts/teardown.sh` deletes the k3d cluster, after asking for its name.
+
+`scripts/setup.sh` without `--install-openriti` works on an existing install. It is safe to run again, and it never promotes on a re-run. Decision [0013](docs/decisions/0013-one-setup-script-on-top-of-openriti-s-installer.md) explains the design.
 
 ## 12. AWS proof deployment
 
@@ -329,7 +347,7 @@ Run the same setup on AWS for one evening, capture the proof, record the demo vi
 - **Admin access:** AWS Systems Manager Session Manager port forwarding to the OpenRiti portal and Grafana. The instance has an IAM role with `AmazonSSMManagedInstanceCore`.
 - **Self-destruct:** `instance_initiated_shutdown_behavior = "terminate"` and a shutdown timer of 8 hours in user data. The instance deletes itself even if `terraform destroy` is forgotten.
 - **Not used:** EKS ($0.10/hour for the control plane alone, plus load balancers and a storage driver), NAT gateways, load balancers, Elastic IPs.
-- **Credentials:** short-lived only (a GitHub Actions OIDC role or a local SSO session). No long-lived keys in the repo.
+- **Credentials:** short-lived only. *What was chosen:* GitHub Actions signs in with OIDC roles from `infra/aws-bootstrap` (decision 0015); a laptop uses an `aws login` session. No long-lived keys anywhere.
 - **Optional:** a temporary DNS record for the API, removed at teardown.
 - **Tags:** every resource is tagged `Project=kalaguna`.
 
@@ -350,14 +368,14 @@ Budget cap: **$5**. With the 8-hour self-destruct, the worst case is about $1.80
 
 ### Proof checklist
 
-- [ ] EC2 console with the instance running (account ID blurred)
-- [ ] `kubectl get nodes -o wide` showing the EC2 machine as the node
-- [ ] OpenRiti portal: `forecast-api` in production
-- [ ] The public API answering (`curl` and a browser)
-- [ ] Grafana dashboards with k6 traffic
-- [ ] A drill: dashboards reacting, the Discord alert firing, then resolving
-- [ ] The demo video recorded during this window
-- [ ] `terraform destroy` output
+- [ ] EC2 console with the instance running (account ID blurred). *Not captured.*
+- [x] `kubectl get nodes -o wide` showing the EC2 machine as the node
+- [x] OpenRiti portal: `forecast-api` in production
+- [x] The public API answering (`curl` and a browser)
+- [x] Grafana dashboards with k6 traffic. *The load test itself failed its threshold.*
+- [ ] A drill: dashboards reacting, the Discord alert firing, then resolving. *Dashboards and the ticket alert, yes; the resolve was not captured, and no page fired.*
+- [x] The demo video recorded during this window. *A silent, captioned video built from captures.*
+- [x] `terraform destroy` output, in the workflow run
 - [ ] Cost Explorer a day later, showing the actual cost
 
 ## 13. Write-up
@@ -394,7 +412,7 @@ Budget cap: **$5**. With the 8-hour self-destruct, the worst case is about $1.80
 | Risk | Plan |
 |---|---|
 | OpenRiti won't run on WSL2 | Try Docker Engine in WSL first. If it still fails, do the test run on the EC2 setup (about $0.10/hour), or fall back to plain k3d with kube-prometheus-stack and keep the same Ballerina service. |
-| Not enough memory locally | Raise the WSL limit to 10 GB; turn off the build plane between builds if needed. |
+| Not enough memory locally | Raise the WSL limit to 10 GB; turn off the build plane between builds if needed. *What happened:* the opposite. Windows ran short at 10 GB, so the limit went down to 9 GB, and k3s's own metrics were dropped from Prometheus (section 6). |
 | OpenRiti's Prometheus can't scrape the service | Add a ServiceMonitor or scrape config. If that's not possible, run a separate Prometheus for the service only. Either way, document it. |
 | Ballerina doesn't export latency histograms | Add a custom counter of requests over 500 ms for the latency SLI. |
 | Open-Meteo rate limits | Cache for 15 minutes; never point load tests or drills at it. |
@@ -409,6 +427,15 @@ Budget cap: **$5**. With the 8-hour self-destruct, the worst case is about $1.80
 4. Can OpenRiti's alert rules express multi-window burn-rate alerts, or do those belong in Grafana or Prometheus rules?
 5. Which Ballerina version does the Ballerina buildpack in v1.3.4 support?
 6. Can Toxiproxy and the stub be deployed through OpenRiti as components, or do they need plain manifests in the data plane?
+
+**Results (11 December 2026).** Full details and evidence are in [docs/day-1-test-run.md](docs/day-1-test-run.md). In short:
+
+1. Yes. Extra steps: a higher WSL memory limit and inotify limit, keeping a WSL session open, and restarting only with `k3d cluster start`.
+2. Any ServiceMonitor is picked up, but OpenRiti's per-component NetworkPolicy blocks Prometheus from scraping. A policy change is needed (decision record in week 2). Prometheus retention is 10 days and must be raised for a 30-day SLO window.
+3. Narrowed: everything goes through the data-plane gateway on port 19080 under `*.openchoreoapis.localhost`. Public access on EC2 likely needs a real gateway host; tested on the AWS evening.
+4. No. OpenRiti's alert rules have one window and one threshold. Burn-rate alerts go in PrometheusRules, which OpenRiti's Prometheus loads from any namespace.
+5. The buildpack installs whatever `distribution` the project's `Ballerina.toml` declares (2201.10.4 tested, with JDK 17). Newer versions get confirmed in week 1.
+6. Narrowed: components can run prebuilt images, and traffic within an environment's namespace is allowed. Confirmed in week 2.
 
 ## 17. Decisions so far
 

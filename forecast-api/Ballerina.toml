@@ -1,0 +1,12 @@
+[package]
+org = "omiranimsath"
+name = "forecast_api"
+version = "0.1.0"
+# 2201.13.x is the newest line OpenRiti v1.3.4's Ballerina buildpack can
+# build: it installs JDK 21, while 2201.14 needs Java 25.
+distribution = "2201.13.7"
+
+[build-options]
+# Packs Ballerina's observability support into the build, so request
+# metrics can be turned on through configuration at runtime.
+observabilityIncluded = true

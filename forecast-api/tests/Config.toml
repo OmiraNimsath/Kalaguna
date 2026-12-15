@@ -1,0 +1,20 @@
+# Settings used by `bal test`.
+
+[omiranimsath.forecast_api]
+port = 9190
+# The mock Open-Meteo in mock_upstream.bal
+upstreamBaseUrl = "http://localhost:9191"
+
+# Short timeouts and one quick retry keep failure tests fast.
+upstreamTimeoutSeconds = 0.5
+upstreamRetryCount = 1
+upstreamRetryIntervalSeconds = 0.05
+upstreamRetryMaxWaitSeconds = 0.1
+
+# Keep the circuit breaker out of the way, so each test sees the mock's
+# behaviour directly. The breaker itself is exercised in the staging drills.
+breakerMinRequests = 1000
+
+# Seconds instead of minutes and hours, so the stale-data tests run quickly.
+freshSeconds = 2
+staleLimitSeconds = 5

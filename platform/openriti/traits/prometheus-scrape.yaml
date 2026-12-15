@@ -1,0 +1,66 @@
+# A ClusterTrait that lets OpenRiti's Prometheus scrape a component's
+# metrics port.
+#
+# OpenRiti gives each component a NetworkPolicy that admits the component's
+# own namespace on every endpoint port, and OpenRiti's system pods only on the
+# API port. Prometheus runs in openchoreo-observability-plane, so it cannot
+# reach the metrics port. NetworkPolicies add up, so this trait does not
+# change OpenRiti's policy: it creates a second one, in every environment the
+# component is deployed to, that admits only Prometheus, and only on the
+# metrics port. OpenRiti removes it with the component.
+#
+# OpenRiti's `service` component type only accepts traits on its
+# allowedTraits list, so this trait is added there too (see ../README.md).
+apiVersion: openchoreo.dev/v1alpha1
+kind: ClusterTrait
+metadata:
+  name: prometheus-scrape
+  annotations:
+    openchoreo.dev/description: Lets OpenRiti's Prometheus reach the component's metrics port.
+spec:
+  parameters:
+    openAPIV3Schema:
+      type: object
+      properties:
+        port:
+          type: integer
+          default: 9797
+          minimum: 1
+          maximum: 65535
+          title: Metrics port
+          description: Container port that serves /metrics.
+        prometheusNamespace:
+          type: string
+          default: openchoreo-observability-plane
+          title: Prometheus namespace
+          description: Namespace the Prometheus pods run in.
+        prometheusName:
+          type: string
+          default: prometheus
+          title: Prometheus pod label
+          description: Value of the app.kubernetes.io/name label on the Prometheus pods.
+  creates:
+    - targetPlane: dataplane
+      template:
+        apiVersion: networking.k8s.io/v1
+        kind: NetworkPolicy
+        metadata:
+          name: ${metadata.name}-${trait.instanceName}
+          namespace: ${metadata.namespace}
+          labels: ${metadata.labels}
+        spec:
+          podSelector:
+            matchLabels: ${metadata.podSelectors}
+          policyTypes:
+            - Ingress
+          ingress:
+            - from:
+                - namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: ${parameters.prometheusNamespace}
+                  podSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: ${parameters.prometheusName}
+              ports:
+                - protocol: TCP
+                  port: ${parameters.port}

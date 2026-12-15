@@ -1,0 +1,223 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  forecast-api:
+    name: forecast-api tests and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: forecast-api
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Same version as Ballerina.toml's distribution: 2201.13.x is the newest
+      # line OpenRiti's Ballerina buildpack can build.
+      - uses: ballerina-platform/setup-ballerina@585120e3f0e540bf127376ee6e75d39e8ce6aaa4 # v1.1.5
+        with:
+          version: 2201.13.7
+
+      - name: Run tests
+        run: bal test --code-coverage
+
+      # In 2201.13, bal build compiles only; the tests ran in the step above.
+      - name: Build
+        run: bal build
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forecast-api-test-report
+          path: forecast-api/target/report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  platform:
+    name: platform manifests and rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # promtool from the Prometheus version OpenRiti v1.3.4 runs.
+      PROMETHEUS_VERSION: 3.15.1
+      KUBECONFORM_VERSION: 0.8.0
+      K6_VERSION: 2.4.0
+      KUBERNETES_VERSION: 1.36.1
+      OPENRITI_VERSION: v1.3.4
+      ACTIONLINT_VERSION: 1.7.12
+      # Schemas for Prometheus Operator and Argo resources, pinned to a commit.
+      CRDS_CATALOG_COMMIT: d2e317b7e8745be8edec578f8fab731be1a4a345
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # ShellCheck comes with the runner image. Warnings and errors fail the
+      # job; style notes do not.
+      - name: Check shell scripts
+        run: |
+          shellcheck --version | head -2
+          shellcheck --severity=warning scripts/*.sh infra/aws/*.sh
+
+      # actionlint checks every workflow's syntax and expressions, and runs
+      # ShellCheck on the shell code inside them, at the same level as above.
+      - name: Check GitHub workflows
+        env:
+          SHELLCHECK_OPTS: --severity=warning
+        run: |
+          base="https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}"
+          name="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          (
+            cd "$RUNNER_TEMP"
+            curl -fsSLO "$base/$name"
+            curl -fsSLO "$base/actionlint_${ACTIONLINT_VERSION}_checksums.txt"
+            grep " $name\$" "actionlint_${ACTIONLINT_VERSION}_checksums.txt" | sha256sum -c -
+            tar xzf "$name" actionlint
+          )
+          "$RUNNER_TEMP/actionlint" -version
+          "$RUNNER_TEMP/actionlint" -color
+
+      - name: Install promtool
+        run: |
+          name="prometheus-${PROMETHEUS_VERSION}.linux-amd64"
+          base="https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$base/$name.tar.gz"
+          curl -fsSLO "$base/sha256sums.txt"
+          grep " $name.tar.gz\$" sha256sums.txt | sha256sum -c -
+          tar xzf "$name.tar.gz" "$name/promtool"
+          sudo install "$name/promtool" /usr/local/bin/promtool
+          promtool --version | head -1
+
+      - name: Check and test Prometheus rules
+        run: scripts/test-rules.sh
+
+      - name: Install kubeconform
+        run: |
+          base="https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$base/kubeconform-linux-amd64.tar.gz"
+          curl -fsSLO "$base/CHECKSUMS"
+          grep " kubeconform-linux-amd64.tar.gz\$" CHECKSUMS | sha256sum -c -
+          tar xzf kubeconform-linux-amd64.tar.gz kubeconform
+          sudo install kubeconform /usr/local/bin/kubeconform
+
+      # OpenRiti's resources are not in any public schema catalog, so their
+      # schemas come from the CRDs in OpenRiti's own repository, at the
+      # version the cluster runs.
+      - name: Build schemas for OpenRiti's resources
+        run: |
+          mkdir -p "$RUNNER_TEMP/schemas"
+          base="https://raw.githubusercontent.com/openchoreo/openchoreo/${OPENRITI_VERSION}/install/helm/openchoreo-control-plane/crds"
+          for crd in clustertraits components projects projectreleasebindings releasebindings workloads; do
+            curl -fsSL "$base/openchoreo.dev_${crd}.yaml" -o "$RUNNER_TEMP/$crd.yaml"
+            kind="$(yq '.spec.names.kind | downcase' "$RUNNER_TEMP/$crd.yaml")"
+            yq -o=json -I=0 '.spec.versions[] | {"name": .name, "schema": .schema.openAPIV3Schema}' "$RUNNER_TEMP/$crd.yaml" |
+              while read -r version; do
+                jq '.schema' <<<"$version" > "$RUNNER_TEMP/schemas/${kind}_$(jq -r .name <<<"$version").json"
+              done
+          done
+          ls "$RUNNER_TEMP/schemas"
+
+      # Helm values files (values*.yaml) and promtool tests are not
+      # Kubernetes objects, so they are not passed in.
+      - name: Validate Kubernetes manifests
+        run: |
+          mapfile -t manifests < <(
+            find platform -name '*.yaml' \
+              ! -name 'values*.yaml' ! -path 'platform/prometheus/tests/*' | sort
+          )
+          printf '%s\n' "${manifests[@]}"
+          kubeconform -strict -summary \
+            -kubernetes-version "$KUBERNETES_VERSION" \
+            -schema-location default \
+            -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/${CRDS_CATALOG_COMMIT}/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
+            -schema-location "$RUNNER_TEMP/schemas/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
+            "${manifests[@]}"
+
+      - name: Check Grafana dashboards
+        run: scripts/check-dashboards.sh
+
+      - name: Install k6
+        run: |
+          base="https://github.com/grafana/k6/releases/download/v${K6_VERSION}"
+          name="k6-v${K6_VERSION}-linux-amd64"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$base/$name.tar.gz"
+          curl -fsSLO "$base/k6-v${K6_VERSION}-checksums.txt"
+          grep " $name.tar.gz\$" "k6-v${K6_VERSION}-checksums.txt" | sha256sum -c -
+          tar xzf "$name.tar.gz" "$name/k6"
+          sudo install "$name/k6" /usr/local/bin/k6
+
+      # k6 inspect parses each script and resolves its options without
+      # sending any traffic.
+      - name: Check k6 scripts
+        run: |
+          for script in load/steady.js load/spike.js load/drill.js; do
+            k6 inspect "$script" > /dev/null
+            echo "ok   $script"
+          done
+
+  aws:
+    name: AWS proof Terraform
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # The version infra/ was written and checked with.
+      TERRAFORM_VERSION: 1.15.8
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Terraform
+        run: |
+          base="https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}"
+          name="terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$base/$name"
+          curl -fsSLO "$base/terraform_${TERRAFORM_VERSION}_SHA256SUMS"
+          grep " $name\$" "terraform_${TERRAFORM_VERSION}_SHA256SUMS" | sha256sum -c -
+          unzip -q "$name" terraform
+          sudo install terraform /usr/local/bin/terraform
+          terraform version
+
+      - name: Check formatting
+        run: terraform fmt -check -diff -recursive
+
+      # No backend and no AWS credentials: init only fetches the provider
+      # pinned in each .terraform.lock.hcl, and validate checks the code
+      # offline. infra/aws-bootstrap is the one-time setup for the pipeline.
+      - name: Validate
+        run: |
+          for dir in aws aws-bootstrap; do
+            echo "== infra/$dir"
+            terraform -chdir="$dir" init -backend=false -input=false -lockfile=readonly
+            terraform -chdir="$dir" validate
+          done
+
+      # The user data is a template, so ShellCheck can only check it once
+      # rendered. terraform console prints it between <<EOT and EOT. It runs
+      # in an empty folder: in infra/aws it would first need the S3 backend,
+      # and so AWS credentials.
+      - name: Check the rendered user data
+        working-directory: infra/aws
+        run: |
+          mkdir -p "$RUNNER_TEMP/render"
+          printf 'templatefile("%s/user-data.sh.tftpl", {lifetime_hours = 8, repo_url = "https://github.com/example/repo.git", git_ref = "develop"})\n' "$PWD" |
+            terraform -chdir="$RUNNER_TEMP/render" console | sed '1d;$d' > "$RUNNER_TEMP/user-data.sh"
+          # An empty file would pass ShellCheck, so check the render worked.
+          [ "$(head -1 "$RUNNER_TEMP/user-data.sh")" = '#!/bin/bash' ]
+          echo "rendered $(wc -l < "$RUNNER_TEMP/user-data.sh") lines"
+          shellcheck --severity=warning "$RUNNER_TEMP/user-data.sh"

@@ -1,0 +1,90 @@
+# Extra Helm values for OpenRiti's metrics module, release
+# "observability-metrics-prometheus" (chart 0.8.0, namespace
+# openchoreo-observability-plane).
+#
+# Prometheus operator start-up. The chart gives the operator 40m CPU and a
+# liveness probe with a 1-second timeout, no initial delay and 3 failures
+# 10 s apart, so it is killed if /healthz does not answer within about 30 s
+# of starting. On start-up the operator lists and watches every resource it
+# manages, and with OpenRiti's planes, projects and builds that took longer
+# than 30 s: it restarted 94 times in one night at 40m, and still 13 times at
+# 500m, each time killed while "waiting for caches to sync". Measured cache
+# syncs took from 45 s to over 90 s. The CPU limit is raised to 500m and the
+# liveness probe waits 120 s before its first check.
+#
+# Its cache holds every Secret and ConfigMap in the cluster, and each Helm
+# upgrade and each build adds some. On the afternoon of 2026-12-12 it sat at
+# 59.7 MiB of its 60 MiB memory limit, was CPU-throttled in 98% of periods by
+# constant garbage collection, and never finished syncing. With the memory
+# limit at 256 MiB the caches synced within seconds. The request stays as
+# the chart sets it.
+#
+# Retention. The availability and latency SLOs are measured over 30 rolling
+# days, so Prometheus has to keep at least 30 days; OpenRiti keeps 10. It is
+# raised to 35 days. On 2026-12-12 Prometheus held about 155,000 series
+# (almost all of them OpenRiti's own Kubernetes metrics) and stored about
+# 236 MB a day, so the size cap goes from 8 GiB to 9 GiB, which holds about
+# 40 days and leaves 1 GiB free on the 10 GiB volume.
+#
+# Pod restarts. OpenRiti runs kube-state-metrics with an allowlist of nine
+# pod metrics, without container restarts. The resources dashboard and the
+# pod-loss drill need them, so two are added: the restart count and the
+# reason the last container stopped (OOMKilled, Error, ...). Helm replaces
+# lists whole, so OpenRiti's nine are repeated here.
+#
+# k3s's own internals. k3s runs the API server, scheduler and datastore in
+# the same process as the kubelet, so the kubelet's /metrics endpoint also
+# serves their histograms: 57,800 of its 62,200 series on 2026-12-13
+# (apiserver_*, etcd_*, workqueue_*, scheduler_*, rest_client_*). Nothing in
+# OpenRiti's portal, its alerts or Kalaguna reads them. The laptop was short
+# of memory (Windows was paging out WSL's memory, which stalled the whole
+# cluster), so they are dropped at scrape time. The kubelet's own metrics and
+# the per-container CPU and memory from cAdvisor are kept. The chart's own
+# drop rule is repeated, because Helm replaces lists whole.
+#
+# Apply on top of the values OpenRiti's install set:
+#   helm upgrade observability-metrics-prometheus \
+#     oci://ghcr.io/openchoreo/helm-charts/observability-metrics-prometheus \
+#     --version 0.8.0 -n openchoreo-observability-plane \
+#     --reuse-values -f values-metrics-prometheus.yaml
+kube-prometheus-stack:
+  prometheusOperator:
+    resources:
+      requests:
+        cpu: 20m
+        memory: 30Mi
+      limits:
+        cpu: 500m
+        memory: 256Mi
+    livenessProbe:
+      initialDelaySeconds: 120
+  prometheus:
+    prometheusSpec:
+      retention: 35d
+      retentionSize: 9GiB
+  kube-state-metrics:
+    metricAllowlist:
+      # OpenRiti's list
+      - kube_pod_completion_time
+      - kube_pod_container_resource_limits
+      - kube_pod_container_resource_requests
+      - kube_pod_info
+      - kube_pod_init_container_resource_limits
+      - kube_pod_init_container_resource_requests
+      - kube_pod_labels
+      - kube_pod_start_time
+      - kube_pod_status_phase
+      # Added for Kalaguna
+      - kube_pod_container_status_restarts_total
+      - kube_pod_container_status_last_terminated_reason
+  kubelet:
+    serviceMonitor:
+      metricRelabelings:
+        # The chart's own rule
+        - action: drop
+          sourceLabels: [__name__, le]
+          regex: '(csi_operations|storage_operation_duration)_seconds_bucket;(0.25|2.5|15|25|120|600)(\.0)?'
+        # Added for Kalaguna: k3s's API server, datastore and scheduler metrics
+        - action: drop
+          sourceLabels: [__name__]
+          regex: '(apiserver|etcd|workqueue|scheduler|rest_client)_.*'

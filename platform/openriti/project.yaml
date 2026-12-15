@@ -1,0 +1,62 @@
+# The Kalaguna project. It uses OpenRiti's default deployment pipeline:
+# development -> staging -> production.
+apiVersion: openchoreo.dev/v1alpha1
+kind: Project
+metadata:
+  name: kalaguna
+  namespace: default
+  annotations:
+    openchoreo.dev/display-name: Kalaguna
+    openchoreo.dev/description: Weather API for Sri Lanka's 25 districts, with request-level SLOs
+spec:
+  type:
+    kind: ClusterProjectType
+    name: default
+  deploymentPipelineRef:
+    kind: DeploymentPipeline
+    name: default
+---
+# One ProjectReleaseBinding per environment. Each one makes OpenRiti create
+# the project's namespace in that environment on the data plane; without them
+# a component release fails with "namespaces ... not found". The portal adds
+# these when a project is created there, but applying a Project from YAML does
+# not. spec.projectRelease is left out on purpose: the project controller fills
+# it with the project's latest ProjectRelease.
+apiVersion: openchoreo.dev/v1alpha1
+kind: ProjectReleaseBinding
+metadata:
+  name: kalaguna-development
+  namespace: default
+  labels:
+    openchoreo.dev/environment: development
+    openchoreo.dev/project: kalaguna
+spec:
+  environment: development
+  owner:
+    projectName: kalaguna
+---
+apiVersion: openchoreo.dev/v1alpha1
+kind: ProjectReleaseBinding
+metadata:
+  name: kalaguna-staging
+  namespace: default
+  labels:
+    openchoreo.dev/environment: staging
+    openchoreo.dev/project: kalaguna
+spec:
+  environment: staging
+  owner:
+    projectName: kalaguna
+---
+apiVersion: openchoreo.dev/v1alpha1
+kind: ProjectReleaseBinding
+metadata:
+  name: kalaguna-production
+  namespace: default
+  labels:
+    openchoreo.dev/environment: production
+    openchoreo.dev/project: kalaguna
+spec:
+  environment: production
+  owner:
+    projectName: kalaguna

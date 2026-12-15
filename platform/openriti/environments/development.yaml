@@ -1,0 +1,28 @@
+# forecast-api in development. OpenRiti fills in releaseName after every
+# build (autoDeploy), so it is not set here.
+#
+# Image tags are per commit (v1-<sha>), and rebuilding the same commit pushes
+# a new image under the same tag. With the default IfNotPresent the node keeps
+# running its cached copy, so development pulls on every start. Staging and
+# production only ever run releases promoted from here, so they keep the
+# default.
+apiVersion: openchoreo.dev/v1alpha1
+kind: ReleaseBinding
+metadata:
+  name: forecast-api-development
+  namespace: default
+spec:
+  owner:
+    projectName: kalaguna
+    componentName: forecast-api
+  environment: development
+  componentTypeEnvironmentConfigs:
+    imagePullPolicy: Always
+    replicas: 1
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi

@@ -1,0 +1,167 @@
+{
+  "test": "spike",
+  "environment": "staging",
+  "release": "forecast-api-5456f95d57",
+  "image": "host.k3d.internal:10082/default-kalaguna-forecast-api:v1-f9ab77a3",
+  "started": "2026-12-13T05:57:48Z",
+  "ended": "2026-12-13T06:04:49Z",
+  "k6_exit_code": 0,
+  "thresholds_passed": true,
+  "summary": {
+    "metrics": {
+      "http_req_connecting": {
+        "avg": 0.0004948398259837849,
+        "min": 0,
+        "med": 0,
+        "max": 1.357611,
+        "p(90)": 0,
+        "p(95)": 0
+      },
+      "http_req_sending": {
+        "min": 0.006011,
+        "med": 0.038385,
+        "max": 1.302455,
+        "p(90)": 0.07674020000000001,
+        "p(95)": 0.09699649999999994,
+        "avg": 0.04610147484392212
+      },
+      "vus": {
+        "value": 0,
+        "min": 0,
+        "max": 1
+      },
+      "http_reqs": {
+        "count": 35399,
+        "rate": 84.28205908110962
+      },
+      "http_req_failed": {
+        "passes": 1,
+        "fails": 35398,
+        "thresholds": {
+          "rate<0.005": false
+        },
+        "value": 0.000028249385575863725
+      },
+      "http_req_duration{expected_response:true}": {
+        "p(95)": 5.559199350000001,
+        "avg": 3.1188476063619603,
+        "min": 1.365142,
+        "med": 2.6137499999999996,
+        "max": 175.905802,
+        "p(90)": 4.730657
+      },
+      "http_req_tls_handshaking": {
+        "avg": 0,
+        "min": 0,
+        "med": 0,
+        "max": 0,
+        "p(90)": 0,
+        "p(95)": 0
+      },
+      "iterations": {
+        "count": 35399,
+        "rate": 84.28205908110962
+      },
+      "checks": {
+        "fails": 1,
+        "passes": 35398,
+        "thresholds": {
+          "rate>0.995": false
+        },
+        "value": 0.9999717506144241
+      },
+      "iteration_duration": {
+        "p(90)": 5.1786514,
+        "p(95)": 6.062678199999996,
+        "avg": 3.361927256221918,
+        "min": 1.483046,
+        "med": 2.812001,
+        "max": 176.141881
+      },
+      "http_req_blocked": {
+        "avg": 0.009320580694369827,
+        "min": 0.002397,
+        "med": 0.006738,
+        "max": 1.901259,
+        "p(90)": 0.013399,
+        "p(95)": 0.016694399999999995
+      },
+      "data_received": {
+        "count": 28308429,
+        "rate": 67400.00241451444
+      },
+      "http_req_receiving": {
+        "avg": 0.10806962258820832,
+        "min": 0.016715,
+        "med": 0.090663,
+        "max": 4.124097,
+        "p(90)": 0.18115520000000002,
+        "p(95)": 0.22390059999999998
+      },
+      "data_sent": {
+        "count": 4620721,
+        "rate": 11001.550335301108
+      },
+      "http_req_duration": {
+        "avg": 3.122461405265704,
+        "min": 1.365142,
+        "med": 2.613758,
+        "max": 175.905802,
+        "p(90)": 4.7308212,
+        "p(95)": 5.559966899999999,
+        "thresholds": {
+          "p(95)<500": false
+        }
+      },
+      "http_req_waiting": {
+        "min": 1.267877,
+        "med": 2.475346,
+        "max": 175.785989,
+        "p(90)": 4.494343000000001,
+        "p(95)": 5.296863099999999,
+        "avg": 2.9682903078335525
+      },
+      "vus_max": {
+        "value": 50,
+        "min": 50,
+        "max": 50
+      }
+    },
+    "root_group": {
+      "path": "",
+      "id": "d41d8cd98f00b204e9800998ecf8427e",
+      "groups": {},
+      "checks": {
+        "weather: 200": {
+          "passes": 21249,
+          "fails": 0,
+          "name": "weather: 200",
+          "path": "::weather: 200",
+          "id": "a940ce0f439eb6dbee91e8d16bb08797"
+        },
+        "districts: 200": {
+          "passes": 3618,
+          "fails": 0,
+          "name": "districts: 200",
+          "path": "::districts: 200",
+          "id": "fd7580a23e2595b0858224929404742d"
+        },
+        "forecast: 200": {
+          "name": "forecast: 200",
+          "path": "::forecast: 200",
+          "id": "fc3f401fdcd888b749cddbc83335d2cc",
+          "passes": 8741,
+          "fails": 1
+        },
+        "unknown district: 404": {
+          "name": "unknown district: 404",
+          "path": "::unknown district: 404",
+          "id": "fddbfed7bf991d09fbbc32ea4e3e185d",
+          "passes": 1790,
+          "fails": 0
+        }
+      },
+      "name": ""
+    }
+  }
+}
