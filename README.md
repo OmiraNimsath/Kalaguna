@@ -2,7 +2,7 @@
 
 A weather API for Sri Lanka's 25 districts, written in Ballerina and run on [OpenRiti](https://openriti.dev) on Kubernetes. OpenRiti builds it and promotes it from development to staging to production. Prometheus and Grafana add what OpenRiti's portal does not show: request rates, errors and response times, two SLOs, and burn-rate alerts to Discord. k6 load tests and failure drills check that all of it works when it matters.
 
-> **Status:** `v1.0.0`. Built and measured on a laptop (k3d in WSL2), then deployed to a single AWS EC2 instance by GitHub Actions, tested there and destroyed. Nothing is running on AWS now. Still to do: the blog post.
+> **Status:** `v1.0.0`. Built and measured on a laptop (k3d in WSL2), then deployed to a single AWS EC2 instance by GitHub Actions, tested there and destroyed. Nothing is running on AWS now. The blog post [My first Ballerina API: a weather service for Sri Lanka's 25 districts](https://medium.com/@it24103437/my-first-ballerina-api-a-weather-service-for-sri-lankas-25-districts-8ab421dd2775) covers Ballerina and what the slow upstream drill found.
 
 ## Why
 

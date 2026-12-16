@@ -2,7 +2,7 @@
 
 Kalaguna is a weather API for Sri Lanka's 25 districts. It runs on OpenRiti on Kubernetes, with SLOs, dashboards and alerts in Prometheus and Grafana.
 
-**Status:** `v1.0.0`, 15 December 2026. Local development finished on 14 December, and the AWS proof ran on 15 December, deployed by GitHub Actions and destroyed afterwards. What happened, including what failed on AWS, is in [README.md](README.md), [docs/](docs/README.md) and [load/](load/README.md). Still to do: the blog post.
+**Status:** `v1.0.0`, 15 December 2026. Local development finished on 14 December, and the AWS proof ran on 15 December, deployed by GitHub Actions and destroyed afterwards. What happened, including what failed on AWS, is in [README.md](README.md), [docs/](docs/README.md) and [load/](load/README.md). The blog post, [My first Ballerina API: a weather service for Sri Lanka's 25 districts](https://medium.com/@it24103437/my-first-ballerina-api-a-weather-service-for-sri-lankas-25-districts-8ab421dd2775), is published on Medium. It covers Ballerina and the slow upstream drill, not the SLO post outlined in section 13.
 
 This file is the plan as written, with changes marked where results overturned it. Notably, decision 0012 changed the retries, and the WSL memory limit went down, not up.
 
